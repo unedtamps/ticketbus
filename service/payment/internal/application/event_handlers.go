@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	sdomain "github.com/unedtamps/ticketbus/pkg/dto"
@@ -39,9 +40,14 @@ func (s *PaymentService) HandleEventCancelled(ctx context.Context, eventID strin
 				// reconciliation poll treat a never-sent refund as dispatched.
 			}
 			if err := s.refundRepo.Create(ctx, refund); err != nil {
-				return err
-			}
-			if err := s.txnRepo.UpdateRefundStatus(ctx, txn.ID, "pending"); err != nil {
+				if errors.Is(err, domain.ErrRefundBlockedByPayout) {
+					s.logger.Warn(
+						"refund skipped: organizer payout is pending or paid out",
+						"event_id", eventID,
+						"transaction_id", txn.ID,
+					)
+					continue
+				}
 				return err
 			}
 			s.logger.Info(

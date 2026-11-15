@@ -20,13 +20,12 @@ import (
 	"github.com/unedtamps/ticketbus/pkg/telemetry"
 	"github.com/unedtamps/ticketbus/service/payment/internal/application"
 	"github.com/unedtamps/ticketbus/service/payment/internal/config"
+	"github.com/unedtamps/ticketbus/service/payment/internal/disbursement"
 	"github.com/unedtamps/ticketbus/service/payment/internal/domain"
 	"github.com/unedtamps/ticketbus/service/payment/internal/handler"
 	paykafka "github.com/unedtamps/ticketbus/service/payment/internal/kafka"
-	payoutpkg "github.com/unedtamps/ticketbus/service/payment/internal/payout"
 	"github.com/unedtamps/ticketbus/service/payment/internal/postgres"
 	"github.com/unedtamps/ticketbus/service/payment/internal/processor"
-	refundpkg "github.com/unedtamps/ticketbus/service/payment/internal/refund"
 )
 
 func main() {
@@ -108,19 +107,21 @@ func main() {
 		cfg.EnabledMethods(),
 	)
 
-	payoutDispatcher := payoutpkg.NewDispatcher(
-		pool, payoutRepo, payProcessor, logger, cfg.PayoutDispatchPollMs, cfg.PayoutReconcileSec,
-	)
-
-	refundDispatcher := refundpkg.NewDispatcher(
-		pool, refundRepo, payProcessor, logger, cfg.RefundSweepSec, cfg.PayoutReconcileSec,
+	runner := disbursement.NewRunner(
+		pool,
+		disbursement.NewPayoutLedger(payoutRepo),
+		disbursement.NewRefundLedger(refundRepo),
+		payProcessor,
+		logger,
+		cfg.PayoutDispatchPollMs,
+		cfg.RefundSweepSec,
+		cfg.PayoutReconcileSec,
 	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go outboxWorker.Run(ctx)
-	go payoutDispatcher.Run(ctx)
-	go refundDispatcher.Run(ctx)
+	go runner.Run(ctx)
 	_ = svc.StartConsumer(ctx)
 	svc.StartExpiryPoller(ctx, cfg.ExpiryPollSec)
 

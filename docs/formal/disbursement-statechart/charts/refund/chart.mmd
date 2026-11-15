@@ -1,0 +1,47 @@
+---
+title: "Customer refund: one transaction, one payout"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Neutral
+    lg1: Payout
+    lg2: Pending
+    lg3: Gateway
+    lg4: Done
+    lg5: Failed
+  }
+  class lg0 blue
+  class lg1 purple
+  class lg2 yellow
+  class lg3 orange
+  class lg4 teal
+  class lg5 pink
+  s0: No refund
+  s1: Payout pending
+  s2: Refund pending
+  s3: Payout failed, refund eligible
+  s4: Payout paid, no refund
+  s5: At gateway
+  s6: Refund failed
+  s7: Refunded
+  s8: Retry pending
+  [*] --> s0
+  s0 --> s1: the organizer requests a payout
+  s0 --> s2: the event is cancelled and a refund is created
+  s1 --> s3: the gateway rejects the payout
+  s1 --> s4: the gateway pays the organizer
+  s2 --> s5: the refund is sent to the gateway
+  s3 --> s2: the event is cancelled and a refund is created
+  s5 --> s6: the gateway rejects the refund
+  s5 --> s7: the gateway pays the customer
+  s6 --> s8: the admin retries after the gateway failure
+  s8 --> s5: the refund is sent to the gateway
+  class s0 blue
+  class s1 purple
+  class s2 yellow
+  class s3 pink
+  class s4 teal
+  class s5 orange
+  class s6 pink
+  class s7 teal
+  class s8 yellow

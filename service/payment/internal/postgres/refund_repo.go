@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,16 +23,64 @@ func NewRefundRepo(pool *pgxpool.Pool) *RefundRepo {
 	return &RefundRepo{pool: pool}
 }
 
-// Create inserts a refund request. Idempotent per idempotency_key: re-creating
-// the same refund (e.g. duplicate event cancellation) is a no-op.
+// Create inserts a refund request and mirrors its status onto the
+// transaction, all in one transaction. It is idempotent per idempotency_key.
+//
+// The transaction row is locked first: if the organizer payout is already
+// pending or paid out, the refund is rejected instead of paying both sides of
+// the same transaction.
 func (r *RefundRepo) Create(ctx context.Context, refund *domain.RefundRequest) error {
-	_, err := r.pool.Exec(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var payoutStatus string
+	err = tx.QueryRow(ctx, `
+		SELECT payout_status FROM transactions WHERE id = $1 FOR UPDATE`,
+		refund.TransactionID).Scan(&payoutStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("transaction %s not found", refund.TransactionID)
+	}
+	if err != nil {
+		return err
+	}
+	if payoutStatus == domain.PayoutStatusPending || payoutStatus == domain.PayoutStatusPaidOut {
+		return domain.ErrRefundBlockedByPayout
+	}
+
+	var insertedID string
+	err = tx.QueryRow(ctx, `
 		INSERT INTO refund_requests (id, event_id, booking_id, transaction_id, customer_email, amount_rupiah, currency, status, reason, idempotency_key, provider_ref)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-		ON CONFLICT (idempotency_key) DO NOTHING`,
+		ON CONFLICT (idempotency_key) DO NOTHING
+		RETURNING id`,
 		refund.ID, refund.EventID, refund.BookingID, refund.TransactionID,
-		refund.CustomerEmail, refund.AmountRupiah, refund.Currency, refund.Status, refund.Reason, refund.IdempotencyKey, refund.ProviderRef)
-	return err
+		refund.CustomerEmail, refund.AmountRupiah, refund.Currency, refund.Status, refund.Reason, refund.IdempotencyKey, refund.ProviderRef).Scan(&insertedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Duplicate creation: never regress a settled mirror, but repair a
+		// missing one from the existing refund row.
+		if _, err := tx.Exec(ctx, `
+			UPDATE transactions t
+			SET refund_status = r.status, updated_at = NOW()
+			FROM refund_requests r
+			WHERE r.idempotency_key = $2 AND t.id = $1 AND t.refund_status = 'none'`,
+			refund.TransactionID, refund.IdempotencyKey); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	if err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE transactions SET refund_status = $2, updated_at = NOW() WHERE id = $1`,
+		refund.TransactionID, refund.Status); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // ListPendingWithDestination returns pending refunds whose customer registered
@@ -167,17 +216,36 @@ func (r *RefundRepo) Complete(ctx context.Context, refundID, status, providerRef
 	return tx.Commit(ctx)
 }
 
+// FindByID returns one refund by its own id.
+func (r *RefundRepo) FindByID(ctx context.Context, id string) (*domain.RefundRequest, error) {
+	var refund domain.RefundRequest
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, event_id, booking_id, transaction_id, customer_email, amount_rupiah,
+		       currency, status, reason, provider_ref, idempotency_key, attempt,
+		       created_at, updated_at, processed_at
+		FROM refund_requests WHERE id = $1`, id).
+		Scan(&refund.ID, &refund.EventID, &refund.BookingID, &refund.TransactionID,
+			&refund.CustomerEmail, &refund.AmountRupiah, &refund.Currency, &refund.Status,
+			&refund.Reason, &refund.ProviderRef, &refund.IdempotencyKey, &refund.Attempt,
+			&refund.CreatedAt, &refund.UpdatedAt, &refund.ProcessedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &refund, nil
+}
+
 // FindByProviderRef locates the refund that owns a gateway payout id — payout
 // webhooks address refunds by their gateway payout id.
 func (r *RefundRepo) FindByProviderRef(ctx context.Context, providerRef string) (*domain.RefundRequest, error) {
 	var refund domain.RefundRequest
 	err := r.pool.QueryRow(ctx, `
 		SELECT id, event_id, booking_id, transaction_id, customer_email, amount_rupiah,
-		       currency, status, reason, provider_ref, idempotency_key, created_at, updated_at, processed_at
+		       currency, status, reason, provider_ref, idempotency_key, attempt,
+		       created_at, updated_at, processed_at
 		FROM refund_requests WHERE provider_ref = $1`, providerRef).
 		Scan(&refund.ID, &refund.EventID, &refund.BookingID, &refund.TransactionID,
 			&refund.CustomerEmail, &refund.AmountRupiah, &refund.Currency, &refund.Status,
-			&refund.Reason, &refund.ProviderRef, &refund.IdempotencyKey,
+			&refund.Reason, &refund.ProviderRef, &refund.IdempotencyKey, &refund.Attempt,
 			&refund.CreatedAt, &refund.UpdatedAt, &refund.ProcessedAt)
 	if err != nil {
 		return nil, err
@@ -191,7 +259,8 @@ func (r *RefundRepo) FindByProviderRef(ctx context.Context, providerRef string) 
 func (r *RefundRepo) ListDispatchedStale(ctx context.Context, olderThan time.Time, limit int) ([]*domain.RefundRequest, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, event_id, booking_id, transaction_id, customer_email, amount_rupiah,
-		       currency, status, reason, provider_ref, idempotency_key, created_at, updated_at, processed_at
+		       currency, status, reason, provider_ref, idempotency_key, attempt,
+		       created_at, updated_at, processed_at
 		FROM refund_requests
 		WHERE status = 'processing' AND provider_ref <> '' AND updated_at < $1
 		ORDER BY updated_at LIMIT $2`, olderThan, limit)
@@ -205,7 +274,7 @@ func (r *RefundRepo) ListDispatchedStale(ctx context.Context, olderThan time.Tim
 		refund := &domain.RefundRequest{}
 		if err := rows.Scan(&refund.ID, &refund.EventID, &refund.BookingID, &refund.TransactionID,
 			&refund.CustomerEmail, &refund.AmountRupiah, &refund.Currency, &refund.Status,
-			&refund.Reason, &refund.ProviderRef, &refund.IdempotencyKey,
+			&refund.Reason, &refund.ProviderRef, &refund.IdempotencyKey, &refund.Attempt,
 			&refund.CreatedAt, &refund.UpdatedAt, &refund.ProcessedAt); err != nil {
 			return nil, err
 		}
@@ -219,7 +288,7 @@ func (r *RefundRepo) ListDispatchedStale(ctx context.Context, olderThan time.Tim
 func (r *RefundRepo) ListAll(ctx context.Context, status string, limit, offset int) ([]*domain.RefundRequest, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT r.id, r.event_id, r.booking_id, r.transaction_id, r.customer_email, r.amount_rupiah,
-		       r.currency, r.status, r.reason, r.provider_ref, r.idempotency_key,
+		       r.currency, r.status, r.reason, r.provider_ref, r.idempotency_key, r.attempt,
 		       r.created_at, r.updated_at, r.processed_at, COALESCE(r.failure_reason, ''),
 		       (d.user_id IS NOT NULL) AS has_destination
 		FROM refund_requests r
@@ -237,7 +306,7 @@ func (r *RefundRepo) ListAll(ctx context.Context, status string, limit, offset i
 		refund := &domain.RefundRequest{}
 		if err := rows.Scan(&refund.ID, &refund.EventID, &refund.BookingID, &refund.TransactionID,
 			&refund.CustomerEmail, &refund.AmountRupiah, &refund.Currency, &refund.Status,
-			&refund.Reason, &refund.ProviderRef, &refund.IdempotencyKey,
+			&refund.Reason, &refund.ProviderRef, &refund.IdempotencyKey, &refund.Attempt,
 			&refund.CreatedAt, &refund.UpdatedAt, &refund.ProcessedAt,
 			&refund.FailureReason, &refund.HasDestination); err != nil {
 			return nil, err
@@ -302,6 +371,7 @@ func (r *RefundRepo) ResetForRetry(ctx context.Context, refundID string) (bool, 
 			SELECT 1 FROM transactions t
 			JOIN customer_refund_destinations d ON d.user_id = t.user_id
 			WHERE t.id = r.transaction_id
+			  AND t.payout_status NOT IN ('pending', 'paid_out')
 		  )
 		RETURNING r.transaction_id`, refundID).Scan(&transactionID)
 	if err != nil {
@@ -313,6 +383,15 @@ func (r *RefundRepo) ResetForRetry(ctx context.Context, refundID string) (bool, 
 	if _, err := tx.Exec(ctx, `
 		UPDATE transactions SET refund_status='pending', updated_at=NOW() WHERE id=$1`,
 		transactionID); err != nil {
+		return false, err
+	}
+	// A retry gets a new attempt number. Any old, still-undelivered job for
+	// this refund belongs to the previous attempt; retire it so the dispatcher
+	// cannot send both.
+	if _, err := tx.Exec(ctx, `
+		UPDATE outbox SET delivered=true
+		WHERE topic=$2 AND delivered=false AND payload->>'refund_id'=$1`,
+		refundID, dto.TopicRefundDisbursement); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {

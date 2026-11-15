@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/unedtamps/ticketbus/service/payment/internal/disbursement"
 	"github.com/unedtamps/ticketbus/service/payment/internal/domain"
 )
 
@@ -135,10 +136,14 @@ func (s *PaymentService) requestLatePaymentRefund(ctx context.Context, txn *doma
 		// never-sent refund as dispatched.
 	}
 	if err := s.refundRepo.Create(ctx, refund); err != nil {
+		if errors.Is(err, domain.ErrRefundBlockedByPayout) {
+			s.logger.Warn("late payment refund skipped: organizer payout is pending or paid out",
+				"txn_id", txn.ID)
+			return
+		}
 		s.logger.Error("failed to create late payment refund", "txn_id", txn.ID, "error", err)
 		return
 	}
-	_ = s.txnRepo.UpdateRefundStatus(ctx, txn.ID, "pending")
 	s.logger.Warn("late payment refunded", "txn_id", txn.ID)
 }
 
@@ -181,12 +186,9 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// HandlePayoutWebhook applies a verified gateway payout callback to the payout
-// ledger. The webhook is a fast path only — the dispatcher's reconciliation
-// poll reaches the same outcome if a delivery is lost — so anything that is
-// not an actionable terminal confirmation is acknowledged with success and
-// logged: only transient database failures return an error (a non-2xx makes
-// the gateway retry).
+// HandlePayoutWebhook applies a verified gateway payout callback to whichever
+// ledger owns the provider ref. The shared engine resolves the ledger and maps
+// the gateway status, so organizer payouts and customer refunds follow one path.
 func (s *PaymentService) HandlePayoutWebhook(
 	ctx context.Context,
 	payload []byte,
@@ -202,92 +204,48 @@ func (s *PaymentService) HandlePayoutWebhook(
 		return nil
 	}
 
-	payout, err := s.payoutRepo.FindByProviderRef(ctx, payoutID)
+	job, ledger, err := s.disbursements.Resolve(ctx, payoutID)
+	if errors.Is(err, disbursement.ErrNotFound) {
+		// Retrying cannot fix an unknown reference.
+		s.logger.Warn("payout webhook for unknown provider ref",
+			"provider_ref", payoutID, "event", event.Event)
+		return nil
+	}
 	if err != nil {
-		if errors.Is(err, domain.ErrNoRows) {
-			// Not an EO payout — it may be a customer refund payout. Retrying
-			// cannot fix an unknown reference, so resolve or acknowledge.
-			return s.settleRefundWebhook(ctx, payoutID, gatewayStatus, failureCode, event.Event)
-		}
 		return err
 	}
 
-	// Terminal already (e.g. REVERSED arriving after a COMPLETED
-	// confirmation): log loudly, keep the ledger as it is.
-	if payout.Status != domain.PayoutStatusPending {
-		s.logger.Warn("payout webhook ignored, attempt already final",
-			"payout_id", payout.ID,
-			"event_id", payout.EventID,
-			"ledger_status", payout.Status,
+	if !disbursement.IsOpen(job.Kind, job.Status) {
+		// Terminal already (e.g. REVERSED after COMPLETED): keep the ledger.
+		s.logger.Warn("payout webhook ignored, disbursement already final",
+			"kind", job.Kind,
+			"ledger_id", job.LedgerID,
+			"ledger_status", job.Status,
 			"gateway_status", gatewayStatus,
 			"event", event.Event,
 		)
 		return nil
 	}
 
-	ledgerStatus, reason, terminal := domain.PayoutOutcome(gatewayStatus, failureCode)
+	status, reason, terminal := disbursement.Outcome(job.Kind, gatewayStatus, failureCode)
 	if !terminal {
 		s.logger.Info("payout webhook non-terminal, ignoring",
-			"payout_id", payout.ID,
+			"kind", job.Kind,
+			"ledger_id", job.LedgerID,
 			"gateway_status", gatewayStatus,
 			"event", event.Event,
 		)
 		return nil
 	}
 
-	if err := s.payoutRepo.Complete(ctx, payout.EventID, payout.Attempt,
-		ledgerStatus, payout.AmountRupiah, payout.ProviderRef, reason); err != nil {
+	if err := ledger.Complete(ctx, job, status, job.ProviderRef, reason); err != nil {
 		return err
 	}
-	s.logger.Info("payout confirmed via webhook",
-		"event_id", payout.EventID,
-		"payout_id", payout.ID,
+	s.logger.Info("disbursement confirmed via webhook",
+		"kind", job.Kind,
+		"ledger_id", job.LedgerID,
 		"gateway_status", gatewayStatus,
-		"status", ledgerStatus,
-	)
-	return nil
-}
-
-// settleRefundWebhook applies a gateway payout callback to a customer refund.
-// Reached when the payout ledger lookup misses: refund payouts are addressed
-// by their gateway payout id the same way EO payouts are. The processing-only
-// guard in the repo's Complete makes duplicate deliveries idempotent.
-func (s *PaymentService) settleRefundWebhook(
-	ctx context.Context,
-	payoutID, gatewayStatus, failureCode, event string,
-) error {
-	refund, err := s.refundRepo.FindByProviderRef(ctx, payoutID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNoRows) {
-			s.logger.Warn("payout webhook for unknown provider ref",
-				"provider_ref", payoutID, "event", event)
-			return nil
-		}
-		return err
-	}
-	if refund.Status != domain.RefundProcessing {
-		s.logger.Warn("refund webhook ignored, already final",
-			"refund_id", refund.ID,
-			"status", refund.Status,
-			"gateway_status", gatewayStatus,
-			"event", event,
-		)
-		return nil
-	}
-	refundStatus, reason, terminal := domain.RefundOutcome(gatewayStatus, failureCode)
-	if !terminal {
-		s.logger.Info("refund webhook non-terminal, ignoring",
-			"refund_id", refund.ID, "gateway_status", gatewayStatus)
-		return nil
-	}
-	if err := s.refundRepo.Complete(ctx, refund.ID, refundStatus, refund.ProviderRef, reason); err != nil {
-		return err
-	}
-	s.logger.Info("refund confirmed via webhook",
-		"refund_id", refund.ID,
-		"gateway_status", gatewayStatus,
-		"status", refundStatus,
-		"failure_code", failureCode,
+		"status", status,
 	)
 	return nil
 }

@@ -27,12 +27,11 @@ import (
 	"github.com/unedtamps/ticketbus/pkg/outbox"
 	"github.com/unedtamps/ticketbus/pkg/testinfra"
 	payapp "github.com/unedtamps/ticketbus/service/payment/internal/application"
+	"github.com/unedtamps/ticketbus/service/payment/internal/disbursement"
 	payhandler "github.com/unedtamps/ticketbus/service/payment/internal/handler"
 	paykafka "github.com/unedtamps/ticketbus/service/payment/internal/kafka"
-	payoutpkg "github.com/unedtamps/ticketbus/service/payment/internal/payout"
 	paypostgres "github.com/unedtamps/ticketbus/service/payment/internal/postgres"
 	"github.com/unedtamps/ticketbus/service/payment/internal/processor"
-	refundpkg "github.com/unedtamps/ticketbus/service/payment/internal/refund"
 )
 
 const (
@@ -98,10 +97,16 @@ func startContainers() *TestEnv {
 	go outbox.NewWorker(infra.Pool, infra.Producer, logger, 1, 200,
 		[]string{"payment.completed", "payment.expired", "payout.completed",
 			sdto.TopicRefundCompleted}).Run(ctxBg)
-	// Reconciliation every second so the async-confirmation tests resolve fast.
-	go payoutpkg.NewDispatcher(infra.Pool, payoutRepo, mockProcessor, logger, 100, 1).Run(ctxBg)
-	// The refund executor sweeps and delivers on the same short cadence.
-	go refundpkg.NewDispatcher(infra.Pool, refundRepo, mockProcessor, logger, 1, 1).Run(ctxBg)
+	// One shared engine drives both ledgers; reconciliation every second so the
+	// async-confirmation tests resolve fast.
+	go disbursement.NewRunner(
+		infra.Pool,
+		disbursement.NewPayoutLedger(payoutRepo),
+		disbursement.NewRefundLedger(refundRepo),
+		mockProcessor,
+		logger,
+		100, 1, 1,
+	).Run(ctxBg)
 	go func() { _ = svc.StartConsumer(ctxBg) }()
 	svc.StartExpiryPoller(ctxBg, 1)
 

@@ -19,6 +19,7 @@ type RefundRequest struct {
 	Reason         string     `json:"reason"`
 	ProviderRef    string     `json:"provider_ref"`
 	IdempotencyKey string     `json:"idempotency_key"`
+	Attempt        int        `json:"attempt"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 	ProcessedAt    *time.Time `json:"processed_at,omitempty"`

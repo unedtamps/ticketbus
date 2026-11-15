@@ -74,12 +74,14 @@ func TestE2E_ConcurrentReservations_NoOversell(t *testing.T) {
 			defer wg.Done()
 
 			cust := env.registerCustomer(t)
+			headers := bearer(cust)
+			headers["Idempotency-Key"] = "e2e-conc-" + cust.id
 			status, body, err := env.doJSON(http.MethodPost, "/api/bookings/reserve", map[string]interface{}{
 				"event_id": eventID,
 				"items": []map[string]interface{}{
 					{"ticket_type_id": ttID, "quantity": qty, "unit_price_rupiah": price},
 				},
-			}, bearer(cust))
+			}, headers)
 			codes <- status
 			if err != nil || status != http.StatusCreated {
 				return // oversubscribed or rejected: not an accepted reservation

@@ -50,7 +50,6 @@ const (
 	pollInterval = 500 * time.Millisecond
 )
 
-
 // doJSON sends a JSON request through the gateway and returns status and body.
 func (env *TestEnv) doJSON(method, path string, body interface{}, headers map[string]string) (int, []byte, error) {
 	var r io.Reader
@@ -110,7 +109,6 @@ func pollFor(t *testing.T, timeout, interval time.Duration, fn func() bool, msg 
 	}
 	t.Fatalf("%s: timed out after %v", msg, timeout)
 }
-
 
 // account is a real user with a real signed token.
 type account struct {
@@ -201,7 +199,6 @@ func (env *TestEnv) me(t *testing.T, token string) account {
 func uniqueEmail(prefix string) string {
 	return fmt.Sprintf("%s_%d@test.com", prefix, time.Now().UnixNano())
 }
-
 
 type ticketType struct {
 	ID          string `json:"id"`
@@ -312,7 +309,6 @@ func (env *TestEnv) availableSeats(t *testing.T, eventID, ttID string) int {
 	return 0
 }
 
-
 type booking struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
@@ -325,12 +321,14 @@ type booking struct {
 // reserve creates a pending reservation and returns the booking id.
 func (env *TestEnv) reserve(t *testing.T, cust account, eventID, ttID string, qty, unitPrice int) string {
 	t.Helper()
+	headers := bearer(cust)
+	headers["Idempotency-Key"] = fmt.Sprintf("e2e-%d-%s", time.Now().UnixNano(), cust.id)
 	status, body, err := env.doJSON(http.MethodPost, "/api/bookings/reserve", map[string]interface{}{
 		"event_id": eventID,
 		"items": []map[string]interface{}{
 			{"ticket_type_id": ttID, "quantity": qty, "unit_price_rupiah": unitPrice},
 		},
-	}, bearer(cust))
+	}, headers)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusCreated, status, "reserve: %s", body)
 
@@ -370,7 +368,6 @@ func (env *TestEnv) waitBookingStatus(t *testing.T, cust account, bookingID, wan
 	return env.getBooking(t, cust, bookingID)
 }
 
-//
 // This is the whole point of the e2e suite: drive a payment to completion with
 // no browser and no database access, then assert the webhook moved the
 // transaction and the booking.
@@ -514,7 +511,6 @@ func (env *TestEnv) settleBooking(t *testing.T, cust account, bookingID string) 
 		"duplicate webhook must not change the transaction")
 }
 
-
 type payoutState struct {
 	EventID       string `json:"event_id"`
 	Status        string `json:"status"`
@@ -638,7 +634,6 @@ func (env *TestEnv) endedEventWithSales(t *testing.T, admin, eo account, tickets
 	return ev.Event.ID, tt
 }
 
-
 // cancelEvent cancels an event as its owning organizer.
 func (env *TestEnv) cancelEvent(t *testing.T, eo account, eventID string) {
 	t.Helper()
@@ -646,7 +641,6 @@ func (env *TestEnv) cancelEvent(t *testing.T, eo account, eventID string) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, status, "cancel event: %s", body)
 }
-
 
 // fixtureWebhook loads a real gateway payload captured from a sandbox and
 // substitutes the runtime booking and session ids.

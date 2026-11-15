@@ -111,20 +111,32 @@ func (_c *MockBookingRepository_ConfirmWithTickets_Call) RunAndReturn(run func(c
 }
 
 // CreateReservation provides a mock function for the type MockBookingRepository
-func (_mock *MockBookingRepository) CreateReservation(ctx context.Context, booking *domain.Booking, ev domain.OutboxEvent) error {
+func (_mock *MockBookingRepository) CreateReservation(ctx context.Context, booking *domain.Booking, ev domain.OutboxEvent) (bool, *domain.Booking, error) {
 	ret := _mock.Called(ctx, booking, ev)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateReservation")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *domain.Booking, domain.OutboxEvent) error); ok {
+	var r0 bool
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *domain.Booking, domain.OutboxEvent) bool); ok {
 		r0 = returnFunc(ctx, booking, ev)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(bool)
 	}
-	return r0
+	var r1 *domain.Booking
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *domain.Booking, domain.OutboxEvent) *domain.Booking); ok {
+		r1 = returnFunc(ctx, booking, ev)
+	} else if ret.Get(1) != nil {
+		r1 = ret.Get(1).(*domain.Booking)
+	}
+	var r2 error
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *domain.Booking, domain.OutboxEvent) error); ok {
+		r2 = returnFunc(ctx, booking, ev)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // MockBookingRepository_CreateReservation_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateReservation'
@@ -163,12 +175,12 @@ func (_c *MockBookingRepository_CreateReservation_Call) Run(run func(ctx context
 	return _c
 }
 
-func (_c *MockBookingRepository_CreateReservation_Call) Return(err error) *MockBookingRepository_CreateReservation_Call {
-	_c.Call.Return(err)
+func (_c *MockBookingRepository_CreateReservation_Call) Return(replayed bool, existing *domain.Booking, err error) *MockBookingRepository_CreateReservation_Call {
+	_c.Call.Return(replayed, existing, err)
 	return _c
 }
 
-func (_c *MockBookingRepository_CreateReservation_Call) RunAndReturn(run func(ctx context.Context, booking *domain.Booking, ev domain.OutboxEvent) error) *MockBookingRepository_CreateReservation_Call {
+func (_c *MockBookingRepository_CreateReservation_Call) RunAndReturn(run func(ctx context.Context, booking *domain.Booking, ev domain.OutboxEvent) (bool, *domain.Booking, error)) *MockBookingRepository_CreateReservation_Call {
 	_c.Call.Return(run)
 	return _c
 }

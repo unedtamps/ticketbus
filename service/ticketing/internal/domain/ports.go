@@ -94,10 +94,11 @@ type OutboxEvent struct {
 
 // BookingRepository defines the persistence contract for bookings.
 type BookingRepository interface {
-	// CreateReservation atomically decrements seat counters, inserts the
-	// booking with its items, and writes the outbox event in one transaction.
-	// Either all three land or none do.
-	CreateReservation(ctx context.Context, booking *Booking, ev OutboxEvent) error
+	// CreateReservation atomically inserts the booking with its idempotency
+	// key, decrements seat counters, writes the items, and writes the outbox
+	// event in one transaction. A duplicate (user_id, idempotency_key) returns
+	// the existing booking with replayed=true and touches no inventory.
+	CreateReservation(ctx context.Context, booking *Booking, ev OutboxEvent) (replayed bool, existing *Booking, err error)
 	FindByID(ctx context.Context, id string) (*Booking, error)
 	ListByUser(ctx context.Context, userID string) ([]Booking, error)
 	ListByEventID(ctx context.Context, eventID string) ([]Booking, error)

@@ -23,7 +23,6 @@ import (
 	"github.com/unedtamps/ticketbus/pkg/dto"
 )
 
-
 func doJSON(
 	method, url string,
 	body interface{},
@@ -64,7 +63,6 @@ func pollFor(t *testing.T, timeout, interval time.Duration, fn func() bool, msg 
 	t.Fatalf("%s timed out after %v", msg, timeout)
 }
 
-
 // actor is a synthetic caller. WithUserContext reads the X-Authenticated-*
 // headers the API gateway injects and never verifies a signature, so no auth
 // service call is needed to act as any role.
@@ -92,7 +90,6 @@ func newCustomer() actor { return newActor(dto.RoleCustomer) }
 func newEO() actor { return newActor(dto.RoleEO) }
 
 func adminActor() actor { return newActor(dto.RoleAdmin) }
-
 
 // fakePaymentClient stands in for the payment service. The outbox REST
 // dispatcher calls it with each payment.initiate payload; the calls are
@@ -148,7 +145,6 @@ func (env *TestEnv) requirePaymentInitiated(t *testing.T, bookingID string) {
 		"dispatcher should have initiated a payment transaction for %s", bookingID)
 }
 
-
 type eventResp struct {
 	ID            string `json:"id"`
 	OrganizerID   string `json:"organizer_id"`
@@ -197,7 +193,6 @@ func decodeDataPayload(respBody []byte, target interface{}) error {
 	}
 	return json.Unmarshal(envelope.Data, target)
 }
-
 
 // createEventRaw creates a pending event as the given organizer.
 func createEventRaw(t *testing.T, env *TestEnv, organizer actor) eventResp {
@@ -271,19 +266,28 @@ func (env *TestEnv) ticketPrice(t *testing.T, ttID string) int {
 // decoded response.
 func (env *TestEnv) reserve(t *testing.T, cust actor, eventID, ttID string, qty, unitPrice int) (*http.Response, []byte, reserveResp) {
 	t.Helper()
+	return env.reserveWithKey(t, cust, eventID, ttID, qty, unitPrice, uuid.NewString())
+}
+
+// reserveWithKey is reserve with an Idempotency-Key header.
+func (env *TestEnv) reserveWithKey(t *testing.T, cust actor, eventID, ttID string, qty, unitPrice int, key string) (*http.Response, []byte, reserveResp) {
+	t.Helper()
+	headers := map[string]string{"Idempotency-Key": key}
+	for k, v := range cust.headers {
+		headers[k] = v
+	}
 	resp, body, err := doJSON(http.MethodPost, env.apiURL+"/api/bookings/reserve", map[string]interface{}{
 		"event_id": eventID,
 		"items": []map[string]interface{}{
 			{"ticket_type_id": ttID, "quantity": qty, "unit_price_rupiah": unitPrice},
 		},
-	}, cust.headers)
+	}, headers)
 	require.NoError(t, err)
 
 	var rr reserveResp
 	_ = json.Unmarshal(body, &rr)
 	return resp, body, rr
 }
-
 
 // emitPaymentCompleted publishes payment.completed the way the payment service
 // does through its outbox.
@@ -333,7 +337,6 @@ func (env *TestEnv) emitEventCancelled(t *testing.T, eventID string) {
 		dto.EventCancelled{EventID: eventID, At: time.Now()},
 	))
 }
-
 
 func (env *TestEnv) bookingStatus(t *testing.T, bookingID string) string {
 	t.Helper()

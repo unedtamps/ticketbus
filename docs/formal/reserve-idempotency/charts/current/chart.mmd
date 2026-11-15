@@ -1,0 +1,48 @@
+---
+title: "Reserve: one click, one hold"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Ready
+    lg1: Sending
+    lg2: Held
+    lg3: Broken
+    lg4: Breaks OneBookingPerIntent
+    lg5: Path to the OneBookingPerIntent bug
+  }
+  class lg0 blue
+  class lg1 yellow
+  class lg2 teal
+  class lg3 pink
+  class lg4 breaks
+  class lg5 bugPath
+  s0: Ready to reserve
+  s1: Sending reserve
+  s2: Hold placed
+  s3: Hold placed, reply lost
+  s4: Retrying reserve
+  s5: Two holds placed
+  s6: Retrying after two holds
+  [*] --> s0
+  s0 --> s1: you press Reserve
+  s1 --> s2: the server holds the seats and sends the 201
+  s1 --> s3: the server holds the seats, but the reply is lost
+  s3 --> s4: you press Reserve again
+  s4 --> s5: the server holds the seats again
+  s5 --> s6: you press Reserve again
+  s6 --> s5: there are no seats left
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 blue
+  class s0 bugPath
+  class s1 yellow
+  class s1 bugPath
+  class s2 teal
+  class s3 teal
+  class s3 bugPath
+  class s4 yellow
+  class s4 bugPath
+  class s5 pink
+  class s5 breaks
+  class s5 bugPath
+  class s6 pink
+  class s6 breaks

@@ -23,6 +23,8 @@ import (
 
 var invLogger = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
 
+const testIdempotencyKey = "test-idempotency-key"
+
 // reservableWindow is the default event window in tests: published, started
 // an hour ago and ending in a day, so reservations are allowed.
 func reservableWindow() (string, time.Time, time.Time) {
@@ -62,7 +64,6 @@ func reserveArgs(items []domain.BookingItem) (userID, email, eventID string, ite
 	return "user-1", "user@example.com", "event-1", items
 }
 
-
 func TestReserve_Success_SingleItem(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)
 	seatCounter := mocks.NewMockSeatCounter(t)
@@ -81,11 +82,12 @@ func TestReserve_Success_SingleItem(t *testing.T) {
 			req.Email == "user@example.com" &&
 			req.UserID == "user-1" && req.EventID == "event-1" &&
 			!req.ExpiresAt.IsZero()
-	})).Return(nil)
+	})).Return(false, nil, nil)
 	svc, _ := newBookingService(t, bookingRepo, seatCounter, consumer, outbox.NoopStore{})
 	userID, email, eventID, itemsOut := reserveArgs(items)
-	res, err := svc.Reserve(ctx, userID, email, eventID, itemsOut)
+	res, replayed, err := svc.Reserve(ctx, userID, email, eventID, itemsOut, testIdempotencyKey)
 	require.NoError(t, err)
+	assert.False(t, replayed)
 	assert.Equal(t, "pending", res.Status)
 	assert.Equal(t, 20000, res.TotalRupiah)
 	assert.False(t, res.ExpiresAt.IsZero())
@@ -106,11 +108,12 @@ func TestReserve_Success_MultiItem(t *testing.T) {
 	bookingRepo.EXPECT().CreateReservation(ctx, mock.Anything, mock.MatchedBy(func(ev domain.OutboxEvent) bool {
 		req, ok := ev.Payload.(sdto.PaymentInitiateRequested)
 		return ok && req.AmountRupiah == 25000 && req.Email == "user@example.com"
-	})).Return(nil)
+	})).Return(false, nil, nil)
 	svc, _ := newBookingService(t, bookingRepo, seatCounter, consumer, outbox.NoopStore{})
 	userID, email, eventID, itemsOut := reserveArgs(items)
-	res, err := svc.Reserve(ctx, userID, email, eventID, itemsOut)
+	res, replayed, err := svc.Reserve(ctx, userID, email, eventID, itemsOut, testIdempotencyKey)
 	require.NoError(t, err)
+	assert.False(t, replayed)
 	assert.Equal(t, 25000, res.TotalRupiah)
 	assert.Len(t, res.Items, 2)
 }
@@ -119,8 +122,20 @@ func TestReserve_EmptyItems(t *testing.T) {
 	svc, _ := newBookingServiceDefaults(t, mocks.NewMockBookingRepository(t),
 		mocks.NewMockSeatCounter(t), mocks.NewMockEventConsumer(t))
 	ctx := context.Background()
-	_, err := svc.Reserve(ctx, "user-1", "u@e.com", "event-1", nil)
+	_, _, err := svc.Reserve(ctx, "user-1", "u@e.com", "event-1", nil, testIdempotencyKey)
 	assert.ErrorIs(t, err, domain.ErrInvalidQuantity)
+}
+
+func TestReserve_RequiresIdempotencyKey(t *testing.T) {
+	svc, _ := newBookingServiceDefaults(t, mocks.NewMockBookingRepository(t),
+		mocks.NewMockSeatCounter(t), mocks.NewMockEventConsumer(t))
+	items := []domain.BookingItem{*fixtures.NewTestBookingItem(
+		fixtures.WithBookingItemTicketTypeID("vip"),
+		fixtures.WithBookingItemQuantity(1),
+		fixtures.WithBookingItemUnitPrice(10000))}
+
+	_, _, err := svc.Reserve(context.Background(), "user-1", "u@e.com", "event-1", items, "")
+	assert.ErrorIs(t, err, domain.ErrIdempotencyKeyRequired)
 }
 
 func TestReserve_NoSeats_Fails(t *testing.T) {
@@ -134,8 +149,8 @@ func TestReserve_NoSeats_Fails(t *testing.T) {
 	// seat failure aborts the whole thing: no booking, no outbox row, and no
 	// manual seat compensation. Atomicity is asserted in the integration
 	// suite; here CreateReservation is one mocked call.
-	bookingRepo.EXPECT().CreateReservation(ctx, mock.Anything, mock.Anything).Return(domain.ErrNoSeatsAvailable)
-	_, err := svc.Reserve(ctx, "user-1", "u@e.com", "event-1", items)
+	bookingRepo.EXPECT().CreateReservation(ctx, mock.Anything, mock.Anything).Return(false, nil, domain.ErrNoSeatsAvailable)
+	_, _, err := svc.Reserve(ctx, "user-1", "u@e.com", "event-1", items, testIdempotencyKey)
 	assert.ErrorIs(t, err, domain.ErrNoSeatsAvailable)
 }
 
@@ -146,7 +161,7 @@ func TestReserve_WrongPrice_Fails(t *testing.T) {
 	ctx := context.Background()
 	items := []domain.BookingItem{*fixtures.NewTestBookingItem(fixtures.WithBookingItemTicketTypeID("vip"), fixtures.WithBookingItemQuantity(1), fixtures.WithBookingItemUnitPrice(9999))}
 	seatCounter.EXPECT().GetPrice(ctx, "event-1", "vip").Return(10000, nil)
-	_, err := svc.Reserve(ctx, "user-1", "u@e.com", "event-1", items)
+	_, _, err := svc.Reserve(ctx, "user-1", "u@e.com", "event-1", items, testIdempotencyKey)
 	assert.ErrorIs(t, err, domain.ErrPriceMismatch)
 }
 
@@ -159,12 +174,11 @@ func TestReserve_ReservationTxError_Fails(t *testing.T) {
 	seatCounter.EXPECT().GetPrice(ctx, "event-1", "vip").Return(10000, nil)
 	// CreateReservation is atomic: if the outbox insert fails the whole
 	// transaction (seats + booking + outbox) rolls back and Reserve errors.
-	bookingRepo.EXPECT().CreateReservation(ctx, mock.Anything, mock.Anything).Return(errors.New("db error"))
+	bookingRepo.EXPECT().CreateReservation(ctx, mock.Anything, mock.Anything).Return(false, nil, errors.New("db error"))
 	userID, email, eventID, itemsOut := reserveArgs(items)
-	_, err := svc.Reserve(ctx, userID, email, eventID, itemsOut)
+	_, _, err := svc.Reserve(ctx, userID, email, eventID, itemsOut, testIdempotencyKey)
 	assert.Error(t, err)
 }
-
 
 func TestConfirm_Success(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)
@@ -270,7 +284,6 @@ func TestConfirm_StatusCheckError(t *testing.T) {
 	require.Error(t, err)
 }
 
-
 func TestCancelBookings_Success(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)
 	seatCounter := mocks.NewMockSeatCounter(t)
@@ -309,7 +322,6 @@ func TestCancelBookings_SkipsNonConfirmed(t *testing.T) {
 	require.NoError(t, err)
 }
 
-
 func TestExpireOnPaymentExpired_SetsExpired(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)
 	seatCounter := mocks.NewMockSeatCounter(t)
@@ -326,7 +338,6 @@ func TestExpireOnPaymentExpired_SetsExpired(t *testing.T) {
 	err := svc.ExpireOnPaymentExpired(ctx, "book-1")
 	require.NoError(t, err)
 }
-
 
 func TestGetBooking_Found(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)

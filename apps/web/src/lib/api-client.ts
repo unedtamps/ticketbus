@@ -138,10 +138,11 @@ class ApiClient {
     const query = qs.toString();
     return this.request<T>(query ? `${path}?${query}` : path);
   }
-  post<T>(path: string, body?: unknown) {
+  post<T>(path: string, body?: unknown, headers?: Record<string, string>) {
     return this.request<T>(path, {
       method: "POST",
       body: body ? JSON.stringify(body) : undefined,
+      headers,
     });
   }
   postForm<T>(path: string, form: FormData) {

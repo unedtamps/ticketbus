@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,64 +21,110 @@ func NewBookingRepo(pool *pgxpool.Pool) *BookingRepo {
 	return &BookingRepo{pool: pool}
 }
 
-// CreateReservation atomically decrements the seat counters, inserts the
-// booking with its items, and writes the outbox event — all in one
-// transaction. A partial reservation (seats taken but no booking, or booking
-// without its payment-initiate outbox row) is impossible.
-func (r *BookingRepo) CreateReservation(ctx context.Context, b *domain.Booking, ev domain.OutboxEvent) error {
+// CreateReservation inserts the booking with its idempotency key first, then
+// decrements seats, writes the items, and writes the outbox event in the same
+// transaction. A duplicate (user_id, idempotency_key) returns the existing
+// booking without touching inventory.
+func (r *BookingRepo) CreateReservation(ctx context.Context, b *domain.Booking, ev domain.OutboxEvent) (bool, *domain.Booking, error) {
+	if b.IdempotencyKey == nil || *b.IdempotencyKey == "" {
+		return false, nil, domain.ErrIdempotencyKeyRequired
+	}
+
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return false, nil, err
 	}
 	defer tx.Rollback(ctx)
+
+	inserted, err := insertBookingRow(ctx, tx, b)
+	if err != nil {
+		return false, nil, err
+	}
+	if !inserted {
+		existing, err := r.FindByIdempotencyKey(ctx, b.UserID, *b.IdempotencyKey)
+		if err != nil {
+			return false, nil, err
+		}
+		if existing == nil {
+			return false, nil, domain.ErrEventNotActive
+		}
+		return true, existing, nil
+	}
 
 	seatCounter := NewSeatCounter(tx)
 	for _, item := range b.Items {
 		if err := seatCounter.Reserve(ctx, b.EventID, item.TicketTypeID, item.Quantity); err != nil {
-			return err
+			return false, nil, err
 		}
 	}
 
-	if err := insertBooking(ctx, tx, b); err != nil {
-		return err
+	if err := insertBookingItems(ctx, tx, b); err != nil {
+		return false, nil, err
 	}
-
 	if err := outbox.NewStore(tx).Insert(ctx, ev.Topic, ev.Key, ev.Payload); err != nil {
-		return err
+		return false, nil, err
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return false, nil, err
+	}
+	return false, nil, nil
 }
 
-// insertBooking writes a booking row and its items inside an open transaction.
-//
-// The insert is conditional on the event still being reservable: published,
-// already started, and not over. The check happens inside the transaction, so
-// an event cancelled between the service-level check and this insert cannot
-// be booked. When the condition does not hold, no row is written and the
-// caller rolls the transaction back — the seat decrement is undone with it.
-func insertBooking(ctx context.Context, tx pgx.Tx, b *domain.Booking) error {
+// insertBookingRow writes the booking row guarded by the event window and the
+// (user_id, idempotency_key) unique index. It reports whether the row was
+// inserted; false means either the event is not reservable or the key already
+// exists, which the caller distinguishes with FindByIdempotencyKey.
+func insertBookingRow(ctx context.Context, tx pgx.Tx, b *domain.Booking) (bool, error) {
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO bookings (id, user_id, event_id, status, expires_at, customer_email)
-		SELECT $1,$2,$3,$4,$5,$6
+		INSERT INTO bookings (id, user_id, event_id, status, expires_at, customer_email, idempotency_key, request_fingerprint)
+		SELECT $1,$2,$3,$4,$5,$6,$7,$8
 		WHERE EXISTS (
 			SELECT 1 FROM events
 			WHERE id = $3 AND status = 'published' AND start_at <= NOW() AND NOW() < end_at
-		)`,
-		b.ID, b.UserID, b.EventID, b.Status, b.ExpiresAt, b.CustomerEmail)
+		)
+		ON CONFLICT (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
+		b.ID, b.UserID, b.EventID, b.Status, b.ExpiresAt, b.CustomerEmail, b.IdempotencyKey, b.RequestFingerprint)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if tag.RowsAffected() == 0 {
-		return domain.ErrEventNotActive
+	return tag.RowsAffected() == 1, nil
+}
+
+// FindByIdempotencyKey returns the booking that owns a (user_id, key) pair, or
+// nil when the key has no committed booking.
+func (r *BookingRepo) FindByIdempotencyKey(ctx context.Context, userID, key string) (*domain.Booking, error) {
+	var id, fingerprint string
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, COALESCE(request_fingerprint, '')
+		FROM bookings
+		WHERE user_id = $1 AND idempotency_key = $2`,
+		userID, key).Scan(&id, &fingerprint)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 
+	b, err := r.FindByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	k := key
+	b.IdempotencyKey = &k
+	b.RequestFingerprint = fingerprint
+	return b, nil
+}
+
+// insertBookingItems writes the booking's line items inside an open transaction.
+func insertBookingItems(ctx context.Context, tx pgx.Tx, b *domain.Booking) error {
 	for _, item := range b.Items {
 		totalPrice := item.TotalPriceRupiah
 		if totalPrice == 0 {
 			totalPrice = item.UnitPriceRupiah * item.Quantity
 		}
-		_, err = tx.Exec(ctx, `
+		_, err := tx.Exec(ctx, `
 			INSERT INTO booking_items (id, booking_id, ticket_type_id, quantity, total_price_rupiah)
 			VALUES ($1,$2,$3,$4,$5)`,
 			item.ID, item.BookingID, item.TicketTypeID, item.Quantity, totalPrice)

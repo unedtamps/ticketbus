@@ -23,7 +23,7 @@ func NewBookingHandler(svc *booking.BookingService) *BookingHandler {
 	return &BookingHandler{svc: svc, validate: validator.New()}
 }
 
-// Reserve handles POST /api/inventory/reserve.
+// Reserve handles POST /api/bookings/reserve.
 func (h *BookingHandler) Reserve(w http.ResponseWriter, r *http.Request) {
 	var req ReserveRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -41,6 +41,16 @@ func (h *BookingHandler) Reserve(w http.ResponseWriter, r *http.Request) {
 	}
 	userEmail := sharedhttp.UserEmailFromContext(r.Context())
 
+	idempotencyKey := r.Header.Get("Idempotency-Key")
+	if idempotencyKey == "" {
+		sharedhttp.BadRequest(w, "Idempotency-Key is required")
+		return
+	}
+	if !validIdempotencyKey(idempotencyKey) {
+		sharedhttp.BadRequest(w, "invalid Idempotency-Key")
+		return
+	}
+
 	items := make([]domain.BookingItem, len(req.Items))
 	for i, item := range req.Items {
 		items[i] = domain.BookingItem{
@@ -50,14 +60,23 @@ func (h *BookingHandler) Reserve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	res, err := h.svc.Reserve(r.Context(), userID, userEmail, req.EventID, items)
+	res, replayed, err := h.svc.Reserve(
+		r.Context(), userID, userEmail, req.EventID, items, idempotencyKey)
 	if err != nil {
+		if errors.Is(err, domain.ErrIdempotencyKeyRequired) {
+			sharedhttp.BadRequest(w, err.Error())
+			return
+		}
 		if errors.Is(err, domain.ErrNoSeatsAvailable) {
 			sharedhttp.Error(w, http.StatusConflict, "not enough seats available")
 			return
 		}
 		if errors.Is(err, domain.ErrPriceMismatch) {
 			sharedhttp.BadRequest(w, err.Error())
+			return
+		}
+		if errors.Is(err, domain.ErrIdempotencyConflict) {
+			sharedhttp.Conflict(w, err.Error())
 			return
 		}
 		if errors.Is(err, domain.ErrEventNotActive) ||
@@ -70,13 +89,38 @@ func (h *BookingHandler) Reserve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sharedhttp.Created(w, ReservationResponse{
+	response := ReservationResponse{
 		BookingID:   res.BookingID,
 		EventID:     res.EventID,
 		TotalRupiah: res.TotalRupiah,
 		Status:      res.Status,
 		ExpiresAt:   res.ExpiresAt.Format("2006-01-02T15:04:05Z07:00"),
-	})
+	}
+	if replayed {
+		w.Header().Set("Idempotency-Replayed", "true")
+		sharedhttp.OK(w, response)
+		return
+	}
+	sharedhttp.Created(w, response)
+}
+
+// validIdempotencyKey accepts 8–255 characters from the URL-safe set. A UUID
+// is the recommended shape, but the API does not require one.
+func validIdempotencyKey(key string) bool {
+	if len(key) < 8 || len(key) > 255 {
+		return false
+	}
+	for _, r := range key {
+		switch {
+		case r >= 'a' && r <= 'z':
+		case r >= 'A' && r <= 'Z':
+		case r >= '0' && r <= '9':
+		case r == '.', r == '_', r == ':', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // Release handles DELETE /api/bookings/reserve/:id. Reservations cannot be

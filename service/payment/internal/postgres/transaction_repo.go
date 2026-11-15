@@ -80,14 +80,6 @@ func (r *TransactionRepo) TransitionIfActive(ctx context.Context, id, status, pr
 
 // CompleteIfActive transitions an active transaction to completed and writes
 // the payment.completed outbox row in one database transaction.
-//
-// Running the two as separate statements meant a failed insert (or a crash
-// between them) left the money completed with ticketing never told: the
-// transition never re-fires, a redelivered webhook is answered as a duplicate,
-// and the payment.completed row that would carry the news simply never
-// existed. The pair is the payment-side half of "customer paid → tickets
-// issued", so it commits or rolls back together.
-//
 // It reports whether the transition was applied — false means the transaction
 // was already settled (duplicate delivery) or expired, which the caller
 // handles.
@@ -126,13 +118,8 @@ func (r *TransactionRepo) CompleteIfActive(ctx context.Context, txn *domain.Tran
 }
 
 // ExpireIfActive transitions an active transaction to expired and writes the
-// payment.expired outbox row in one database transaction — same reasoning as
-// CompleteIfActive: a lost row after a standalone transition leaves the
-// booking pending forever and its seats held, and neither the gateway (the
-// session is already expired) nor the sweeper (the transaction is terminal)
-// ever revisits it. reason distinguishes the gateway's own expiry from the
-// sweeper's fallback.
-//
+// payment.expired outbox row in one database transaction.
+// reason distinguishes the gateway's own expiry from the sweeper's fallback.
 // It reports whether the transition was applied; false means the transaction
 // was not in an active state (duplicate delivery or already settled).
 func (r *TransactionRepo) ExpireIfActive(ctx context.Context, txn *domain.Transaction, reason string) (bool, error) {

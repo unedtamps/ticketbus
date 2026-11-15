@@ -73,12 +73,12 @@ type ImageStorage interface {
 	PublicURL(key string) string
 }
 
-// SeatReader reads live seat availability from Redis.
+// SeatReader reads live seat availability from PostgreSQL.
 type SeatReader interface {
 	Available(ctx context.Context, eventID, ticketTypeID string) int
 }
 
-// SeatInitializer creates the Redis availability state for a published event.
+// SeatInitializer creates the PostgreSQL availability state for a published event.
 type SeatInitializer interface {
 	Init(ctx context.Context, eventID, ticketTypeID string, total int) error
 	SetPrice(ctx context.Context, eventID, ticketTypeID string, price int) error
@@ -120,7 +120,7 @@ type PaymentClient interface {
 	InitiateTxnForBooking(ctx context.Context, bookingID, eventID, userID, email string, amountRupiah int, expiresAt time.Time) error
 }
 
-// SeatCounter defines the contract for atomic seat capacity tracking (Redis).
+// SeatCounter defines the contract for atomic seat capacity tracking (PostgreSQL).
 type SeatCounter interface {
 	Init(ctx context.Context, eventID, ticketTypeID string, total int) error
 	Reserve(ctx context.Context, eventID, ticketTypeID string, qty int) error

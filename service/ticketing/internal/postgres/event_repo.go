@@ -63,13 +63,6 @@ func (r *EventRepo) UpdateEvent(ctx context.Context, event *domain.Event) error 
 
 // CancelAndPublish marks a published event cancelled and writes the
 // event.cancelled outbox row in one database transaction.
-//
-// The cancellation cascade that follows (bookings cancelled, seats released,
-// refunds started) is driven entirely by that outbox row, so a lost insert
-// after a standalone status update would leave the event "cancelled" in name
-// only: consumers never hear about it, and the organizer already saw a 200.
-// The status change and its announcement commit together or not at all.
-//
 // It reports whether the update was applied; false means the event was no
 // longer published (a concurrent cancel or status change won the race).
 func (r *EventRepo) CancelAndPublish(ctx context.Context, eventID string, ev domain.OutboxEvent) (bool, error) {

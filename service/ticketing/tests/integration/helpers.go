@@ -23,7 +23,6 @@ import (
 	"github.com/unedtamps/ticketbus/pkg/dto"
 )
 
-// ── HTTP helpers ──
 
 func doJSON(
 	method, url string,
@@ -65,7 +64,6 @@ func pollFor(t *testing.T, timeout, interval time.Duration, fn func() bool, msg 
 	t.Fatalf("%s timed out after %v", msg, timeout)
 }
 
-// ── Identity ──
 
 // actor is a synthetic caller. WithUserContext reads the X-Authenticated-*
 // headers the API gateway injects and never verifies a signature, so no auth
@@ -95,7 +93,6 @@ func newEO() actor { return newActor(dto.RoleEO) }
 
 func adminActor() actor { return newActor(dto.RoleAdmin) }
 
-// ── Fake payment client ──
 
 // fakePaymentClient stands in for the payment service. The outbox REST
 // dispatcher calls it with each payment.initiate payload; the calls are
@@ -151,7 +148,6 @@ func (env *TestEnv) requirePaymentInitiated(t *testing.T, bookingID string) {
 		"dispatcher should have initiated a payment transaction for %s", bookingID)
 }
 
-// ── Response shapes ──
 
 type eventResp struct {
 	ID            string `json:"id"`
@@ -202,7 +198,6 @@ func decodeDataPayload(respBody []byte, target interface{}) error {
 	return json.Unmarshal(envelope.Data, target)
 }
 
-// ── Event fixtures ──
 
 // createEventRaw creates a pending event as the given organizer.
 func createEventRaw(t *testing.T, env *TestEnv, organizer actor) eventResp {
@@ -289,7 +284,6 @@ func (env *TestEnv) reserve(t *testing.T, cust actor, eventID, ttID string, qty,
 	return resp, body, rr
 }
 
-// ── Upstream events (stand-in for the payment service) ──
 
 // emitPaymentCompleted publishes payment.completed the way the payment service
 // does through its outbox.
@@ -340,7 +334,6 @@ func (env *TestEnv) emitEventCancelled(t *testing.T, eventID string) {
 	))
 }
 
-// ── Assertions ──
 
 func (env *TestEnv) bookingStatus(t *testing.T, bookingID string) string {
 	t.Helper()

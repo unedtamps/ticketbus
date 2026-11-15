@@ -22,10 +22,6 @@ func (s *BookingService) Confirm(ctx context.Context, bookingID, paymentID strin
 		return err
 	}
 	if !published {
-		// Event no longer live: cancel the booking and release its seats
-		// atomically (e.g. payment completed after event cancellation). No
-		// ticket is issued; the refund is handled by the payment service via
-		// the cancel-reprocess flow.
 		applied, err := s.bookingRepo.TransitionAndReleaseSeats(ctx, booking, "cancelled")
 		if err != nil {
 			return err
@@ -39,9 +35,6 @@ func (s *BookingService) Confirm(ctx context.Context, bookingID, paymentID strin
 
 	events := make([]domain.OutboxEvent, 0, len(booking.Items))
 	for _, item := range booking.Items {
-		// Everything the mail service needs is snapshotted here: the booking
-		// arrived enriched with the event context and ticket names, so the
-		// consumer can render and deliver the e-ticket without a lookup.
 		events = append(events, domain.OutboxEvent{
 			Topic: sdomain.TopicTicketIssued,
 			Key:   bookingID + "-" + item.ID,

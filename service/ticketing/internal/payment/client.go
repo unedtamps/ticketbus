@@ -23,13 +23,6 @@ type Client struct {
 }
 
 // NewClient creates a new payment service client.
-//
-// Must be called after telemetry.Init: the otelhttp transport captures the
-// tracer provider by reference, and NewTransport's fallback (span.TracerProvider()
-// from the request ctx) resolves to the no-op provider when the dispatcher
-// delivers with a restored *remote* traceparent — which would silently skip
-// the CLIENT span and parent payment's SERVER span directly to the reserve
-// server span.
 func NewClient(baseURL, apiKey string, timeoutSec int) *Client {
 	return &Client{
 		baseURL: strings.TrimSuffix(baseURL, "/"),

@@ -442,7 +442,6 @@ func (h *EventHandler) ListMyEvents(w http.ResponseWriter, r *http.Request) {
 		cursor = parsed
 	}
 
-	// One extra row tells us whether a further page exists without a COUNT.
 	events, err := h.svc.ListByOrganizer(r.Context(), userID, limit+1, cursor)
 	if err != nil {
 		sharedhttp.InternalServerError(w, "failed to list events")
@@ -758,9 +757,6 @@ func (h *EventHandler) writePayoutError(w http.ResponseWriter, err error) {
 	}
 }
 
-// reservationsOpen reports whether the event still accepts reservations: it
-// must be published, already started, and not over. The window before the end
-// is enforced server side as well — this flag only tells the UI what to show.
 func reservationsOpen(e *domain.Event) bool {
 	if e.Status != sdomain.EventStatusPublished {
 		return false

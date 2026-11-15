@@ -1,5 +1,3 @@
-# Traefik dynamic configuration — routers, services, middlewares
-
 http:
   middlewares:
     cors:

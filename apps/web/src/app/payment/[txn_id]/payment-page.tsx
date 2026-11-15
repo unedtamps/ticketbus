@@ -61,9 +61,6 @@ export default function PaymentPage() {
 
   const txn = txnQuery.data;
 
-  // The order summary comes from ticketing: the payment service only knows
-  // amounts, so the event title and ticket names have to be read from the
-  // booking the transaction belongs to.
   const bookingQuery = useQuery({
     queryKey: ["booking", txn?.booking_id],
     queryFn: () => api.get<BookingResponse>(`/api/bookings/${txn!.booking_id}`),
@@ -72,15 +69,10 @@ export default function PaymentPage() {
   });
   const booking = bookingQuery.data;
 
-  // An `initiated` transaction has no gateway session yet — ProcessPayment is
-  // what creates it. Reached here when the checkout's "resume" raced ahead of
-  // this call, so the page offers the click instead of just watching.
   const startMutation = useMutation({
     mutationFn: () => api.post(`/api/payments/booking/${txn!.booking_id}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["payment", txn_id] }),
     onError: () => {
-      // 409 here means the hold ran out (or it settled meanwhile) — the poll
-      // picks up the true state either way.
       toast.error("Gagal memulai pembayaran — coba lagi.");
       queryClient.invalidateQueries({ queryKey: ["payment", txn_id] });
     },

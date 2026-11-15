@@ -40,7 +40,7 @@ type BookingItem struct {
 	TicketTypeName string `json:"ticket_type_name,omitempty"`
 }
 
-// Reservation is a temporary hold in Redis.
+// Reservation is the response shape for a pending booking.
 type Reservation struct {
 	BookingID   string        `json:"booking_id"`
 	UserID      string        `json:"user_id"`

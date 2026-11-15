@@ -32,9 +32,6 @@ export function DashboardSidebar() {
 
   let items: Item[] = [];
   if (isAdmin) {
-    // One entry per admin area. /dashboard IS the events moderation page (its
-    // filter chips and headline counts live there), so there is no separate
-    // events route; refunds and payouts are their own pages.
     items = [
       { id: "dash-admin", label: "Events", icon: Shield, href: "/dashboard" },
       { id: "dash-admin-refunds", label: "Refunds", icon: History, href: "/dashboard/refunds" },
@@ -86,8 +83,6 @@ export function DashboardSidebar() {
 
       <nav className="flex flex-col gap-1">
         {items.map((item) => {
-          // A link item is active when its href matches the current page; an
-          // anchor item keeps the click-driven state.
           const isActive = item.href
             ? pathname === item.href
             : active === item.id;

@@ -8,9 +8,6 @@ import { toast } from "@/components/ui/toast";
 import { AuthField, AuthShell, AuthWordmark } from "@/components/auth/auth-shell";
 import { CalendarPlus, Lock, Mail, Ticket, User, UserPlus } from "lucide-react";
 
-// Role is a pair of cards rather than a <select>: it is the first decision on
-// this page and picking organizer reveals a whole extra section, so it should
-// be visible and explain itself.
 function RoleCard({
   active,
   icon: Icon,
@@ -156,8 +153,6 @@ export default function RegisterPage() {
           autoComplete="new-password"
         />
 
-        {/* Organizer profile only matters for EO, so it stays collapsed until
-            that role is chosen. */}
         {role === "eo" && (
           <div className="space-y-3 rounded-xl border border-dashed border-[#E4EAF4] bg-[#FBFCFE] p-4">
             <p className="text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-[#9AA6BC]">

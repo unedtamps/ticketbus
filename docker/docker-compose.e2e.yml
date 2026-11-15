@@ -1,16 +1,3 @@
-# End-to-end stack: infra -> migrations -> services -> Traefik gateway.
-#
-# Runs alongside the dev stack in docker-compose.yml, so every host port differs:
-# Traefik :8100 (dev uses :8000), Kafka :19092 (:9092), Postgres :15432/:15433/:15435
-# (:5432/:5433/:5435).
-#
-# Everything talks over the e2e-net network by service name, so the Traefik
-# config in traefik/e2e.yml addresses http://auth:8081 rather than
-# host.docker.internal. Only the auth service needs JWT keys — ticketing and
-# payment trust the X-Authenticated-* headers Traefik injects — so the keys are
-# mounted into the auth container and exported by its entrypoint.
-#
-# Usage: make e2e-up / make e2e-down (see Makefile).
 name: ticketbus-e2e
 
 x-kafka-common: &kafka-common
@@ -109,8 +96,6 @@ services:
       retries: 30
     networks: [e2e-net]
 
-  # One-shot migrations. The image's entrypoint takes <service> <database_url>
-  # <command>; compose `command` supplies those three arguments.
   migrate-auth:
     build: *migrations-build
     image: ticketbus/e2e-migrations
@@ -209,8 +194,6 @@ services:
       PAYMENT_SERVICE_URL: http://payment:8083
       PAYMENT_TIMEOUT_SEC: "5"
       INTERNAL_API_KEY: e2e-internal-key
-      # Photo upload is not exercised in e2e; the S3 config is required, so
-      # placeholders boot the service (the client is offline until first use).
       S3_ENDPOINT: unused
       S3_SECURE: "false"
       S3_REGION: auto
@@ -246,8 +229,6 @@ services:
       DATABASE_URL: postgres://ticketbus:ticketbus@postgres-payment:5432/payment_db?sslmode=disable
       KAFKA_BROKERS: kafka:29092
       OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
-      # Routed back through Traefik, exactly as dev does, so the mock gateway
-      # exercises the real webhook router instead of calling itself.
       WEBHOOK_BASE_URL: http://traefik:8000/api/payments/webhook
       CONSUMER_CONCURRENCY: "1"
       OUTBOX_CONCURRENCY: "1"
@@ -330,8 +311,6 @@ services:
         condition: service_healthy
     networks: [e2e-net]
 
-  # Traces only. The e2e services export OTLP here; logs stay readable through
-  # `docker compose logs` so this stack needs no /var/lib/docker mount.
   collector:
     image: otel/opentelemetry-collector-contrib:0.161.0
     container_name: e2e-collector
@@ -348,7 +327,6 @@ services:
       - ../observability/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo-data:/var/tempo
     ports:
-      # Offset from the dev stack's 3200 so both can run at once.
       - "13200:3200"
     networks: [e2e-net]
 

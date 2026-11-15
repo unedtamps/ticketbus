@@ -47,7 +47,6 @@ func newPaymentServiceDefaults(
 	return newPaymentService(t, txnRepo, mocks.NewMockRefundRepository(t), processor, consumer)
 }
 
-// ── InitiateTxnForBooking (internal) ──────────────────────────────────────────────────────
 
 func TestInitiateTxnForBooking_Success(t *testing.T) {
 	txnRepo := mocks.NewMockTransactionRepository(t)
@@ -89,7 +88,6 @@ func TestInitiateTxnForBooking_Idempotent(t *testing.T) {
 	assert.Equal(t, "txn-1", txn.ID)
 }
 
-// ── ProcessPayment ──────────────────────────────────────────────────────────
 
 func TestProcessPayment_Success(t *testing.T) {
 	txnRepo := mocks.NewMockTransactionRepository(t)
@@ -260,7 +258,6 @@ func TestProcessPayment_WrongOwner(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrTransactionNotFound)
 }
 
-// ── GetPaymentStatus ─────────────────────────────────────────────────────────
 
 func TestGetPaymentStatus_Success(t *testing.T) {
 	txnRepo := mocks.NewMockTransactionRepository(t)
@@ -290,7 +287,6 @@ func TestGetPaymentStatus_NotFound(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrTransactionNotFound)
 }
 
-// ── HandleSessionWebhook ─────────────────────────────────────────────────────
 
 // webhookPayload builds a session webhook body. referenceID must be a UUID —
 // the handler acknowledges non-UUID references before querying, mirroring how
@@ -509,7 +505,6 @@ func TestHandleSessionWebhook_MissingReference(t *testing.T) {
 	require.Error(t, err)
 }
 
-// ── ProcessExpired ───────────────────────────────────────────────────────────
 
 // TestProcessExpired_LostWebhookCancelsSession covers the safety net for a
 // pending transaction whose gateway expiry webhook never arrived: the sweeper
@@ -561,7 +556,6 @@ func TestProcessExpired_NeverInitiated_SkipsGateway(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// ── HandleEventCancelled ─────────────────────────────────────────────────────
 
 func TestHandleEventCancelled_RefundsCompletedLeavesPending(t *testing.T) {
 	txnRepo := mocks.NewMockTransactionRepository(t)

@@ -248,12 +248,6 @@ func (r *BookingRepo) UpdateStatusIfPending(ctx context.Context, bookingID, stat
 
 // ConfirmWithTickets transitions a pending booking to confirmed and writes one
 // ticket.issued outbox row per item in one database transaction.
-//
-// Running the transition and the inserts separately meant a failed insert (or
-// a crash mid-loop) left a confirmed booking with no — or only some of its —
-// tickets: UpdateStatusIfPending never matches again, so nothing re-fires and
-// there is no retry. The confirm and its tickets land together or not at all.
-//
 // It reports whether the transition was applied; false means the booking was
 // no longer pending (duplicate delivery or already settled).
 func (r *BookingRepo) ConfirmWithTickets(ctx context.Context, bookingID string, events []domain.OutboxEvent) (bool, error) {

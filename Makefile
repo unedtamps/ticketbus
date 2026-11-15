@@ -16,28 +16,15 @@
 GOTOOLCHAIN ?= go1.26.4
 export GOTOOLCHAIN
 
-# End-to-end stack. Host ports are deliberately different from docker-compose.yml
-# so the e2e stack can run alongside `make dev`.
 E2E_COMPOSE := docker/docker-compose.e2e.yml
 E2E_KEYS    := docker/e2e/keys
 
-# Local CI via act. The runner image ships Docker CLI, Compose and buildx; Go is
-# installed by actions/setup-go. Jobs reach the host Docker daemon through act's
-# socket mount.
-#
-# act binds the working directory at its real host path, which is what e2e
-# needs: Compose resolves bind mounts on the host daemon. The workflows skip
-# actions/checkout when ACT=true, so the job never rewrites the local tree; the
-# Go build cache lives inside the runner.
 ACT_IMAGE ?= catthehacker/ubuntu:act-latest
 ACT_FLAGS := -b --network host \
 	-P ubuntu-latest=$(ACT_IMAGE) \
 	--env HOST_REPO_ROOT=$(CURDIR) \
 	--env ACT=true
 
-# Observability stack (logs only). Standalone compose file; `make dev` does not
-# depend on it. Logs written here are tailed by the collector's file_log receiver
-# and shipped to Loki without any application change.
 OBS_COMPOSE := docker/docker-compose.obs.yml
 LOGS_DIR    := logs
 
@@ -116,7 +103,7 @@ dev:
 	$(MAKE) dev-ticketing & \
 	$(MAKE) dev-payment & \
 	$(MAKE) dev-mail & \
-	$(MAKE) web-build & \
+	$(MAKE) dev-web  & \
 	wait
 
 # Services
@@ -146,9 +133,6 @@ dev-mail:
 dev-web:
 	pnpm run dev
 
-# Next.js frontend in production mode (no `next dev`, no HMR).
-# web-build runs `next build`; web-start depends on it and serves the result
-# with `next start` on :3000. `make web` is shorthand for build + start.
 web-build:
 	pnpm run build
 
@@ -226,15 +210,6 @@ docker-migrate-run-payment:
 docker-migrate-run: docker-migrate-run-auth docker-migrate-run-ticketing docker-migrate-run-payment
 
 # End-to-end stack (docker/docker-compose.e2e.yml)
-# Brings up kafka (KRaft), three postgres instances, runs all migrations,
-# starts auth/ticketing/payment, and puts Traefik in front on :8100 so tests can
-# exercise the real forward-auth gateway. Reuses docker/migrate.Dockerfile for
-# the one-shot migration steps.
-
-# e2e-keys generates the RSA keypair the auth service signs and verifies with.
-# Only auth needs it — ticketing and payment trust the X-Authenticated-* headers
-# Traefik injects, never a JWT — so the files stay inside the auth container via
-# an entrypoint that exports them. Idempotent.
 e2e-keys:
 	@mkdir -p $(E2E_KEYS)
 	@test -f $(E2E_KEYS)/jwt_private.pem || \
@@ -257,8 +232,6 @@ e2e-status:
 e2e-logs:
 	docker compose -f $(E2E_COMPOSE) logs -f
 
-# e2e brings the stack up, runs the black-box suite in tests/e2e, and always
-# tears the stack down again — preserving the test exit status.
 e2e: e2e-up
 	@go -C tests/e2e test -tags=e2e -count=1 -timeout 20m -v ./...; \
 	status=$$?; \
@@ -266,8 +239,6 @@ e2e: e2e-up
 	$(MAKE) --no-print-directory e2e-down >/dev/null; \
 	exit $$status
 
-# Local CI/CD via act. These run the real files in .github/workflows, so a
-# failure here is the same failure GitHub would report.
 act-list:
 	act -l
 
@@ -325,8 +296,6 @@ obs-up:
 obs-down:
 	docker compose -f $(OBS_COMPOSE) down
 
-# Discards the Loki index and Grafana state. Also the way to clear the duplicate
-# lines that appear in Loki after `make obs-up` re-reads the retained log files.
 obs-clean:
 	docker compose -f $(OBS_COMPOSE) down -v
 	rm -rf $(LOGS_DIR)
@@ -381,14 +350,6 @@ test-race:
 mocks:
 	mockery
 
-# Integration tests (testcontainers-go — needs Docker daemon).
-# Each suite boots its own Postgres (plus Kafka, except auth), applies only its
-# own migrations, and imports nothing from the other services.
-#
-# The suites run sequentially and fail fast: the first failure aborts the loop,
-# so the remaining suites are skipped. Make's -j does not help here because all
-# three live in a single recipe; running them concurrently would require
-# splitting them into separate targets.
 INTEGRATION_SUITES := service/auth/tests/integration service/ticketing/tests/integration service/payment/tests/integration
 
 integration-test:
@@ -410,7 +371,7 @@ lint:
 format:
 	gofmt -w .
 
-# k6 load testing (requires k6: https://k6.io/docs/get-started/installation/)
+# k6 load testing
 K6 ?= k6
 TARGET_HOST ?= http://localhost:8000
 

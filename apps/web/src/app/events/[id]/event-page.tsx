@@ -302,9 +302,6 @@ export default function EventPage() {
             <>
               <div className="flex flex-col">
                 {event.ticket_types.map((tt, idx) => {
-                  // Seats only become sellable once the event is published, and
-                  // the counter is only meaningful then. Showing the raw 0 for a
-                  // pending event read as "100% sold / sold out".
                   const onSale = event.event.status === "published";
                   const available = onSale ? tt.available : tt.quantity;
                   const soldCount = tt.quantity - available;

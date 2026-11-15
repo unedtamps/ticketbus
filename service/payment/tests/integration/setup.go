@@ -9,15 +9,7 @@
 // through the internal endpoint that ticketing itself calls, and where a
 // cancelled event would normally arrive from ticketing, tests publish
 // event.cancelled straight to Kafka.
-//
-// Running the suite:
-//
-//	go test -tags=integration ./service/payment/tests/integration/
-//
-// Per-area filtering — test names follow Test<Area>_<Scenario>[_<Variant>]
-// with areas: Payment, Webhook, Mock, Expiry, Refund:
-//
-//	go test -tags=integration -run 'TestPayment|TestWebhook' ./service/payment/tests/integration/
+
 package integration
 
 import (
@@ -30,10 +22,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	sdto "github.com/unedtamps/ticketbus/pkg/dto"
 	"github.com/unedtamps/ticketbus/pkg/log"
 	"github.com/unedtamps/ticketbus/pkg/outbox"
 	"github.com/unedtamps/ticketbus/pkg/testinfra"
-	sdto "github.com/unedtamps/ticketbus/pkg/dto"
 	payapp "github.com/unedtamps/ticketbus/service/payment/internal/application"
 	payhandler "github.com/unedtamps/ticketbus/service/payment/internal/handler"
 	paykafka "github.com/unedtamps/ticketbus/service/payment/internal/kafka"

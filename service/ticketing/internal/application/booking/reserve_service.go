@@ -25,13 +25,6 @@ func (s *BookingService) Reserve(
 		return nil, domain.ErrInvalidQuantity
 	}
 
-	// The event must be open for reservations: published, already started and
-	// not over. The event does not have to end long after the reservation: the
-	// hold lasts RESERVATION_TTL from now, so a customer who reserved while the
-	// event was live can still pay after it ended. The gateway session is
-	// created with this same deadline, and only while more than the gateway's
-	// ten-minute minimum remains, so a payment made inside the hold is always
-	// honoured and never outlives the seats.
 	now := time.Now()
 	status, startAt, endAt, err := s.eventStatus.EventWindow(ctx, eventID)
 	if err != nil {
@@ -63,9 +56,6 @@ func (s *BookingService) Reserve(
 		}
 	}
 
-	// The hold is not clamped to the event's end: a reservation made while the
-	// event was live stays payable afterwards. The hold is what expires the
-	// booking (via payment.expired), not the event's end time.
 	expiresAt := now.Add(time.Duration(s.reservationTTL) * time.Second)
 	res := &domain.Reservation{
 		BookingID:   uuid.NewString(),

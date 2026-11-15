@@ -26,7 +26,6 @@ class ApiClient {
   }
 
   private async tryRefresh(): Promise<boolean> {
-    // Deduplicate concurrent refresh attempts
     if (this.refreshPromise) return this.refreshPromise;
     this.refreshPromise = this._doRefresh();
     const result = await this.refreshPromise;
@@ -107,7 +106,6 @@ class ApiClient {
 
     const json = await this.readJSON(res);
 
-    // On 401, attempt token refresh and retry once
     if (res.status === 401 && retry && this.getRefreshToken()) {
       const refreshed = await this.tryRefresh();
       if (refreshed) {

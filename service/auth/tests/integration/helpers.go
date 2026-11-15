@@ -17,7 +17,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// ── HTTP helpers ──
 
 func doJSON(
 	method, url string,
@@ -52,7 +51,6 @@ func mustJSON(data []byte, target interface{}) {
 	}
 }
 
-// ── Response shapes ──
 
 type authLoginData struct {
 	Data struct {
@@ -83,7 +81,6 @@ type authRegisterData struct {
 	} `json:"data"`
 }
 
-// ── Fixtures ──
 
 // credentials is a registered user's tokens and identity.
 type credentials struct {

@@ -42,8 +42,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Before db.NewPool: the pgx tracer captures the global providers by
-	// reference and would stay a no-op if built first.
 	shutdownTelemetry, httpMetrics, err := telemetry.Init(context.Background(), telemetry.Config{
 		ServiceName:    "payment-service",
 		ServiceVersion: "dev",

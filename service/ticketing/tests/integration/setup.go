@@ -10,15 +10,7 @@
 // domain.PaymentClient driven by the outbox REST dispatcher; and upstream
 // payment events are published straight to Kafka, standing in for the payment
 // service.
-//
-// Running the suite:
-//
-//	go test -tags=integration ./service/ticketing/tests/integration/
-//
-// Per-area filtering — test names follow Test<Area>_<Scenario>[_<Variant>]
-// with areas: Event, Booking, Concurrency:
-//
-//	go test -tags=integration -run 'TestEvent|TestBooking' ./service/ticketing/tests/integration/
+
 package integration
 
 import (

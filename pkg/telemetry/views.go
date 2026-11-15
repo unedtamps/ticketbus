@@ -23,17 +23,10 @@ var (
 // metricViews returns the SDK views applied to every meter.
 func metricViews() []sdkmetric.View {
 	return []sdkmetric.View{
-		// NoMinMax: min/max add two series per attribute combination and are of
-		// no use for a latency SLO expressed in quantiles.
 		bucketedView("http.server.request.duration", httpDurationBuckets),
 		bucketedView("http.client.request.duration", httpDurationBuckets),
 		bucketedView("db.client.operation.duration", dbDurationBuckets),
 
-		// Body sizes are dropped on purpose. Every payload in this codebase is
-		// fixed-shape JSON of a couple hundred bytes, so all these buckets would
-		// collapse into the lowest one — stored series for no signal. The
-		// instruments themselves still exist inside otelhttp; these views just
-		// keep them out of the pipeline. Delete the entries to bring them back.
 		dropView("http.server.request.body.size"),
 		dropView("http.server.response.body.size"),
 		dropView("http.client.request.body.size"),

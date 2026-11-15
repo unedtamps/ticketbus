@@ -62,7 +62,6 @@ func reserveArgs(items []domain.BookingItem) (userID, email, eventID string, ite
 	return "user-1", "user@example.com", "event-1", items
 }
 
-// ── Reserve ──────────────────────────────────────────────────────────────────
 
 func TestReserve_Success_SingleItem(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)
@@ -166,7 +165,6 @@ func TestReserve_ReservationTxError_Fails(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// ── Confirm ──────────────────────────────────────────────────────────────────
 
 func TestConfirm_Success(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)
@@ -272,7 +270,6 @@ func TestConfirm_StatusCheckError(t *testing.T) {
 	require.Error(t, err)
 }
 
-// ── CancelBookings ───────────────────────────────────────────────────────────
 
 func TestCancelBookings_Success(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)
@@ -312,7 +309,6 @@ func TestCancelBookings_SkipsNonConfirmed(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// ── ExpireOnPaymentExpired ───────────────────────────────────────────────────
 
 func TestExpireOnPaymentExpired_SetsExpired(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)
@@ -331,7 +327,6 @@ func TestExpireOnPaymentExpired_SetsExpired(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// ── GetBooking / ListMyBookings ──────────────────────────────────────────────
 
 func TestGetBooking_Found(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)

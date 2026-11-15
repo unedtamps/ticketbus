@@ -69,13 +69,7 @@ func (s *EventService) RejectEvent(
 }
 
 // CancelEvent cancels a published event as its organizer.
-//
-// Only allowed before the event's end_at. Once an event has run, the organizer
-// has collected (or can collect) its earnings, so letting them cancel it would
-// refund every buyer out of the platform's pocket while the organizer kept the
-// payout — self-dealing that is indistinguishable from fraud. An admin can
-// still cancel afterwards (CancelEventAsAdmin) for genuine cases such as a
-// cancelled post-show or a chargeback investigation.
+// Only allowed before the event's end_at.
 func (s *EventService) CancelEvent(
 	ctx context.Context,
 	eventID, userID string,
@@ -113,15 +107,6 @@ func (s *EventService) CancelEventAsAdmin(
 	return s.cancel(ctx, event)
 }
 
-// cancel applies the cancellation and announces it, shared by both entry
-// points so the two paths cannot drift. The status change and the
-// event.cancelled row commit together — the row drives the whole cascade
-// (bookings cancelled, seats released, refunds started), so losing it after
-// a standalone update would strand the event half-cancelled.
-//
-// Affected bookers are snapshotted into the payload (still confirmed/pending
-// at this point — the cascade runs later in the consumer) so the mail service
-// can notify them without a lookup.
 func (s *EventService) cancel(ctx context.Context, event *domain.Event) (*domain.Event, error) {
 	bookers, err := s.repo.ListBookerEmails(ctx, event.ID, []string{"confirmed", "pending"})
 	if err != nil {
@@ -185,11 +170,6 @@ func (s *EventService) reprocessCancellation(
 	if checkOwner && event.OrganizerID != userID {
 		return nil, domain.ErrNotEventOwner
 	}
-	// Surface the insert error: a silent failure here answered the organizer's
-	// reprocess with 200 while nothing was queued, and the stranded
-	// bookings/refunds would wait for someone to press the button again.
-	// Bookers are re-listed including the already-cancelled ones — by now the
-	// cascade has run, and re-notifying everyone is the point of the reprocess.
 	bookers, err := s.repo.ListBookerEmails(ctx, event.ID, []string{"confirmed", "pending", "cancelled"})
 	if err != nil {
 		return nil, err

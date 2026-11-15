@@ -50,7 +50,6 @@ export default function CreateEventPage() {
   const [posterFile, setPosterFile] = useState<File | null>(null);
   const [posterPreview, setPosterPreview] = useState<string | null>(null);
 
-  // Keep the object-URL preview from leaking across replacements.
   useEffect(() => {
     if (!posterFile) {
       setPosterPreview(null);
@@ -64,8 +63,6 @@ export default function CreateEventPage() {
   const createMutation = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => {
       const created = await api.post<{ id: string }>("/api/events", payload);
-      // The s3 photo endpoint is per-event; upload after the event exists.
-      // A failed poster upload must not fail the whole creation.
       if (posterFile) {
         const fd = new FormData();
         fd.append("photo", posterFile);
@@ -106,8 +103,6 @@ export default function CreateEventPage() {
     setPosterFile(file);
   }
 
-  // The end must be after the start: an event whose window is inverted can
-  // never be booked (it is neither "not started yet" nor "not over").
   const windowInvalid =
     startAt !== "" && endAt !== "" && new Date(endAt) <= new Date(startAt);
 
@@ -142,7 +137,6 @@ export default function CreateEventPage() {
   function buildPayload(): Record<string, unknown> {
     const tt = ticketTypes.map(t => ({
       name: t.name,
-      // Input is in rupiah; the backend stores rupiah directly.
       price_rupiah: Math.round(parseFloat(t.price_rupiah || "0")),
       quantity: parseInt(t.quantity, 10) || 0,
       max_per_order: parseInt(t.max_per_order, 10) || 5,
@@ -159,8 +153,6 @@ export default function CreateEventPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    // Only the review step may create the event. Earlier steps advance instead,
-    // so an Enter press in a text field cannot POST a half-filled event.
     if (step < 3) {
       goNext();
       return;
@@ -237,7 +229,6 @@ export default function CreateEventPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5">
-        {/* ── Step 1 · Detail ── */}
         {step === 1 && (
           <>
             <div className="card space-y-4">
@@ -335,7 +326,6 @@ export default function CreateEventPage() {
           </>
         )}
 
-        {/* ── Step 2 · Tiket ── */}
         {step === 2 && (
           <div className="card space-y-4">
             <div className="flex items-center justify-between">
@@ -385,7 +375,6 @@ export default function CreateEventPage() {
           </div>
         )}
 
-        {/* ── Step 3 · Review ── */}
         {step === 3 && (
           <>
             <div className="card space-y-3">
@@ -431,7 +420,6 @@ export default function CreateEventPage() {
           </>
         )}
 
-        {/* ── Nav ── */}
         <div className="flex gap-3">
           {step > 1 && (
             <button type="button" onClick={() => setStep(s => s - 1)} className="btn-outline flex items-center gap-1.5">

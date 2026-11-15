@@ -60,7 +60,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push("/login");
   }, [router]);
 
-  // Restore session on mount
   useEffect(() => {
     const saved = localStorage.getItem("access_token");
     if (!saved) {
@@ -74,7 +73,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setLoading(false));
   }, [logout]);
 
-  // Listen for auth:expired events from api-client
   useEffect(() => {
     const handler = () => {
       toast.info("Session expired. Please log in again.");

@@ -44,10 +44,6 @@ export default function CheckoutPage() {
   const { booking_id } = useParams<{ booking_id: string }>();
   const router = useRouter();
   const { user } = useAuth();
-  // The payment transaction is created asynchronously (outbox → background
-  // dispatch to the payment service), so a very fast "Pay Now" can race the
-  // dispatcher and get a 404. We surface a wait/refresh state instead of an
-  // error; the row typically lands within a second.
   const [txnNotReady, setTxnNotReady] = useState(false);
   const nowMs = useNowMs();
 
@@ -59,8 +55,6 @@ export default function CheckoutPage() {
 
   const booking = bookingQuery.data;
 
-  // An existing session means the payment already started: the countdown no
-  // longer applies and the button becomes "resume" instead.
   const paymentQuery = useQuery({
     queryKey: ["payment-status", booking_id],
     queryFn: () =>
@@ -70,16 +64,9 @@ export default function CheckoutPage() {
     staleTime: 15 * 1000,
   });
   const paymentSession = paymentQuery.data ?? null;
-  // Only `pending` has a live gateway session to resume. `initiated` means the
-  // transaction row exists but the session does not — that is exactly what the
-  // POST below creates, so it must never be treated as "in progress".
   const paymentInProgress = paymentSession?.status === "pending";
-  // Webhook landed but ticketing has not confirmed the booking yet — the
-  // button must not offer a second payment for the same booking.
   const paid = paymentSession?.status === "completed";
 
-  // The summary names ticket types and shows the event line; the booking
-  // items only carry ticket_type_id, so the event detail fills in names.
   const eventQuery = useQuery({
     queryKey: ["event", booking?.event_id],
     queryFn: () => api.get<EventDetail>(`/api/events/${booking!.event_id}`),
@@ -149,8 +136,6 @@ export default function CheckoutPage() {
     (eventQuery.data?.ticket_types || []).map((tt) => [tt.id, tt.name]),
   );
 
-  // payment_deadline is expires_at minus the gateway's minimum session, so this
-  // countdown matches the backend guard that decides when paying is too late.
   const payMsLeft =
     nowMs === null
       ? null
@@ -319,8 +304,6 @@ export default function CheckoutPage() {
           {booking.status === "pending" && !txnNotReady && (
             <button
               onClick={() => {
-                // Resume only a live session; an `initiated` transaction has no
-                // session yet, and ProcessPayment is what creates it.
                 if (paymentInProgress && paymentSession?.transaction_id) {
                   router.push("/payment/" + paymentSession.transaction_id);
                   return;

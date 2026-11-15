@@ -1,4 +1,3 @@
-# Traefik static configuration
 api:
   dashboard: true
   debug: false

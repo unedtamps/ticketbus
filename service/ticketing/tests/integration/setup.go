@@ -123,7 +123,7 @@ func startContainers() *TestEnv {
 	// Kafka-bound outbox rows only; payment.initiate goes through the REST
 	// dispatcher, which is wired to the fake payment client here.
 	go outbox.NewWorker(infra.Pool, infra.Producer, logger, 1, 200,
-		[]string{"event.cancelled", "ticket.issued", "payout.requested"}).Run(ctxBg)
+		[]string{"event.cancelled", "ticket.issued", "payout.requested", sdomain.TopicRefundRequested}).Run(ctxBg)
 	go payment.NewDispatcher(infra.Pool, fakePay, logger, 100).Run(ctxBg)
 	consumer.OnPayoutCompleted(ctxBg, func(ctx context.Context, evt sdomain.PayoutCompleted) error {
 		return eventSvc.HandlePayoutCompleted(ctx, evt)

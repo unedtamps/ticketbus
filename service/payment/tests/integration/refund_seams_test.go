@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	sdto "github.com/unedtamps/ticketbus/pkg/dto"
 	"github.com/unedtamps/ticketbus/service/payment/internal/domain"
 )
 
@@ -58,6 +59,81 @@ func TestRefund_CancelBlockedWhilePayoutPending(t *testing.T) {
 		`SELECT COUNT(*) FROM refund_requests WHERE transaction_id=$1`, txnID).Scan(&n))
 	assert.Equal(t, 1, n)
 	assert.Equal(t, "pending", env.refundStatus(t, txnID))
+}
+
+func TestRefund_LatePaymentRequestDoesNotDuplicateCancelRefund(t *testing.T) {
+	env := getTestEnv()
+	eventID := newEventID()
+	_, bookingID, txnID := completedTransaction(t, env, eventID)
+	ctx := context.Background()
+
+	// The cancellation already refunded this transaction under its own
+	// idempotency key ("event-cancelled:<txn>").
+	require.NoError(t, env.svc.HandleEventCancelled(ctx, eventID))
+
+	// The late-payment path uses a different key per transaction
+	// ("late-payment:<txn>"), so only the one-refund-per-transaction guard
+	// stops the same money from being refunded twice.
+	require.NoError(t, env.svc.HandleRefundRequested(ctx, sdto.RefundRequested{
+		TransactionID: txnID,
+		BookingID:     bookingID,
+		EventID:       eventID,
+		Reason:        "late_payment_after_cancelled",
+	}))
+
+	var n int
+	require.NoError(t, env.payPool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM refund_requests WHERE transaction_id=$1`, txnID).Scan(&n))
+	assert.Equal(t, 1, n, "a completed transaction can be refunded exactly once")
+	assert.Equal(t, "pending", env.refundStatus(t, txnID))
+}
+
+// TestRefund_LatePaymentAfterCancellation covers the ordering hole: the event
+// is cancelled while the payment is still pending, so the cancel pass has
+// nothing to refund; the money arrives afterwards. Ticketing publishes
+// refund.requested when it cannot confirm the booking, and payment refunds it.
+func TestRefund_LatePaymentAfterCancellation(t *testing.T) {
+	env := getTestEnv()
+	eventID := newEventID()
+	ctx := context.Background()
+
+	cust := newCustomer()
+	bookingID := uuid.NewString()
+	env.seedTxn(t, cust, bookingID, eventID, defaultAmount, time.Hour)
+	env.initiate(t, cust, bookingID)
+
+	// Cancellation happens while the transaction is still pending: there is no
+	// captured money yet, so no refund is created.
+	require.NoError(t, env.svc.HandleEventCancelled(ctx, eventID))
+
+	// The customer pays afterwards.
+	env.postCompletedWebhook(t, bookingID)
+	txnID := env.txnIDByBooking(t, bookingID)
+
+	// Ticketing could not confirm the booking and asks for the refund.
+	require.NoError(t, env.svc.HandleRefundRequested(ctx, sdto.RefundRequested{
+		TransactionID: txnID,
+		BookingID:     bookingID,
+		EventID:       eventID,
+		Reason:        "late_payment_after_cancelled",
+	}))
+
+	var n int
+	require.NoError(t, env.payPool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM refund_requests WHERE transaction_id=$1`, txnID).Scan(&n))
+	assert.Equal(t, 1, n, "the late payment must be refunded")
+	assert.Equal(t, "pending", env.refundStatus(t, txnID))
+
+	// At-least-once delivery: a redelivered request must not refund again.
+	require.NoError(t, env.svc.HandleRefundRequested(ctx, sdto.RefundRequested{
+		TransactionID: txnID,
+		BookingID:     bookingID,
+		EventID:       eventID,
+		Reason:        "late_payment_after_cancelled",
+	}))
+	require.NoError(t, env.payPool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM refund_requests WHERE transaction_id=$1`, txnID).Scan(&n))
+	assert.Equal(t, 1, n)
 }
 
 func TestRefund_CancelBlockedAfterPayoutPaidOut(t *testing.T) {

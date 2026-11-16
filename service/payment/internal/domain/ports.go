@@ -175,6 +175,7 @@ type PreparedPayout struct {
 // EventConsumer defines the contract for consuming reservation events.
 type EventConsumer interface {
 	OnEventCancelled(ctx context.Context, fn func(ctx context.Context, eventID string) error)
+	OnRefundRequested(ctx context.Context, fn func(ctx context.Context, evt dto.RefundRequested) error)
 	OnPayoutRequested(ctx context.Context, fn func(ctx context.Context, evt dto.PayoutRequested) error)
 	Start(ctx context.Context) error
 	Close() error

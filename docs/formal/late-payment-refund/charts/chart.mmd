@@ -1,0 +1,43 @@
+---
+title: "Late payment on a cancelled event: refunded once"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Holding
+    lg1: Paid
+    lg2: Confirmed
+    lg3: Cancelled
+    lg4: Refunded
+    lg5: Expired
+  }
+  class lg0 blue
+  class lg1 yellow
+  class lg2 teal
+  class lg3 pink
+  class lg4 teal
+  class lg5 orange
+  s0: Booking held
+  s1: Cancelled, nothing paid yet
+  s2: Paid, awaiting confirmation
+  s3: Payment expired
+  s4: Cancelled, refund requested
+  s5: Confirmed with tickets
+  s6: Cancelled, payment expired
+  s7: Cancelled and refunded
+  [*] --> s0
+  s0 --> s1: the event is cancelled before the payment lands
+  s0 --> s2: the customer pays
+  s0 --> s3: the payment session expires
+  s1 --> s4: the payment lands after the event was cancelled
+  s1 --> s6: the payment session expires
+  s2 --> s4: the payment lands but no ticket can be issued
+  s2 --> s5: the booking is confirmed and tickets are issued
+  s4 --> s7: the refund is paid out
+  class s0 blue
+  class s1 pink
+  class s2 yellow
+  class s3 orange
+  class s4 pink
+  class s5 teal
+  class s6 pink
+  class s7 teal

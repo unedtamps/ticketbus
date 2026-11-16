@@ -85,6 +85,7 @@ func main() {
 		"payment.completed", "payment.expired",
 		sdomain.TopicPayoutRequested, sdomain.TopicPayoutCompleted,
 		sdomain.TopicRefundCompleted,
+		sdomain.TopicRefundRequested,
 	}, 4, 3); err != nil {
 		logger.Error("failed to ensure kafka topics", "error", err)
 		os.Exit(1)

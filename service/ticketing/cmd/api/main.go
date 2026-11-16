@@ -101,6 +101,7 @@ func main() {
 		sdomain.TopicTicketIssued,
 		"payment.completed", "payment.expired",
 		sdomain.TopicPayoutRequested, sdomain.TopicPayoutCompleted,
+		sdomain.TopicRefundRequested,
 	}, 4, 3); err != nil {
 		logger.Error("failed to ensure kafka topics", "error", err)
 		os.Exit(1)
@@ -113,7 +114,7 @@ func main() {
 		logger,
 		cfg.OutboxConcurrency,
 		cfg.OutboxPollMs,
-		[]string{"event.cancelled", sdomain.TopicTicketIssued, sdomain.TopicPayoutRequested},
+		[]string{"event.cancelled", sdomain.TopicTicketIssued, sdomain.TopicPayoutRequested, sdomain.TopicRefundRequested},
 	)
 
 	bookingSvc := bookingpkg.NewBookingService(

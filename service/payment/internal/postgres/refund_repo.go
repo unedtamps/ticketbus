@@ -50,6 +50,30 @@ func (r *RefundRepo) Create(ctx context.Context, refund *domain.RefundRequest) e
 		return domain.ErrRefundBlockedByPayout
 	}
 
+	// One refund per transaction is a hard invariant. The cancel path keys its
+	// refund "event-cancelled:<txn>" and the late-payment path keys it
+	// "late-payment:<txn>", so the idempotency key alone would allow the same
+	// money to be refunded twice. The transaction row is already locked FOR
+	// UPDATE, so this check cannot race another Create for the same money.
+	var existingStatus string
+	err = tx.QueryRow(ctx, `
+		SELECT status FROM refund_requests WHERE transaction_id = $1 LIMIT 1`,
+		refund.TransactionID).Scan(&existingStatus)
+	if err == nil {
+		// A refund already exists. Repair a missing mirror from it and stop:
+		// a retry is a duplicate, not a second payout.
+		if _, err := tx.Exec(ctx, `
+			UPDATE transactions SET refund_status = $2, updated_at = NOW()
+			WHERE id = $1 AND refund_status = 'none'`,
+			refund.TransactionID, existingStatus); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+
 	var insertedID string
 	err = tx.QueryRow(ctx, `
 		INSERT INTO refund_requests (id, event_id, booking_id, transaction_id, customer_email, amount_rupiah, currency, status, reason, idempotency_key, provider_ref)

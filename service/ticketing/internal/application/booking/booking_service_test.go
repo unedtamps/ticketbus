@@ -231,6 +231,66 @@ func TestConfirm_SkipsNonPending(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// recordingOutbox captures the events a transition writes, so a test can assert
+// what the service asks downstream to do.
+type recordedEvent struct {
+	topic   string
+	key     string
+	payload any
+}
+
+type recordingOutbox struct {
+	events []recordedEvent
+}
+
+func (o *recordingOutbox) Insert(_ context.Context, topic, key string, payload any) error {
+	o.events = append(o.events, recordedEvent{topic: topic, key: key, payload: payload})
+	return nil
+}
+
+func TestConfirm_PaymentForCancelledBooking_RequestsRefund(t *testing.T) {
+	bookingRepo := mocks.NewMockBookingRepository(t)
+	ctx := context.Background()
+	bookingFixture := fixtures.NewTestBooking(
+		fixtures.WithBookingID("book-1"),
+		fixtures.WithBookingEventID("event-1"),
+	)
+	bookingFixture.Status = "cancelled"
+	bookingRepo.EXPECT().FindByID(ctx, "book-1").Return(bookingFixture, nil)
+
+	ob := &recordingOutbox{}
+	svc, _ := newBookingService(t, bookingRepo, mocks.NewMockSeatCounter(t), mocks.NewMockEventConsumer(t), ob)
+
+	err := svc.Confirm(ctx, "book-1", "txn-1")
+	require.NoError(t, err)
+	require.Len(t, ob.events, 1)
+	assert.Equal(t, sdto.TopicRefundRequested, ob.events[0].topic)
+	ev, ok := ob.events[0].payload.(sdto.RefundRequested)
+	require.True(t, ok)
+	assert.Equal(t, "txn-1", ev.TransactionID)
+	assert.Equal(t, "book-1", ev.BookingID)
+	assert.Equal(t, "event-1", ev.EventID)
+	assert.Equal(t, "late_payment_after_cancelled", ev.Reason)
+}
+
+func TestConfirm_PaymentForConfirmedBooking_IsSilentDuplicate(t *testing.T) {
+	bookingRepo := mocks.NewMockBookingRepository(t)
+	ctx := context.Background()
+	bookingFixture := fixtures.NewTestBooking(
+		fixtures.WithBookingID("book-1"),
+		fixtures.WithBookingEventID("event-1"),
+	)
+	bookingFixture.Status = "confirmed"
+	bookingRepo.EXPECT().FindByID(ctx, "book-1").Return(bookingFixture, nil)
+
+	ob := &recordingOutbox{}
+	svc, _ := newBookingService(t, bookingRepo, mocks.NewMockSeatCounter(t), mocks.NewMockEventConsumer(t), ob)
+
+	err := svc.Confirm(ctx, "book-1", "txn-1")
+	require.NoError(t, err)
+	assert.Empty(t, ob.events, "a redelivered payment.completed must not refund a confirmed booking")
+}
+
 func TestConfirm_UpdateFails(t *testing.T) {
 	bookingRepo := mocks.NewMockBookingRepository(t)
 	seatCounter := mocks.NewMockSeatCounter(t)
@@ -261,10 +321,55 @@ func TestConfirm_EventCancelled(t *testing.T) {
 	bookingFixture.Status = "pending"
 	bookingRepo.EXPECT().FindByID(ctx, "book-1").Return(bookingFixture, nil)
 	bookingRepo.EXPECT().TransitionAndReleaseSeats(ctx, mock.Anything, "cancelled").Return(true, nil)
-	svc, es := newBookingServiceDefaults(t, bookingRepo, seatCounter, consumer)
+
+	ob := &recordingOutbox{}
+	svc, es := newBookingService(t, bookingRepo, seatCounter, consumer, ob)
 	es.EXPECT().IsPublished(ctx, "event-1").Return(false, nil)
+
 	err := svc.Confirm(ctx, "book-1", "txn-1")
 	require.NoError(t, err)
+	require.Len(t, ob.events, 1)
+	assert.Equal(t, sdto.TopicRefundRequested, ob.events[0].topic)
+	ev, ok := ob.events[0].payload.(sdto.RefundRequested)
+	require.True(t, ok)
+	assert.Equal(t, "txn-1", ev.TransactionID)
+	assert.Equal(t, "event_not_published", ev.Reason)
+}
+
+// TestConfirm_CascadeCancelledFirst_StillRequestsRefund is the race the
+// cancellation cascade can win: it cancels the booking between Confirm's read
+// and its update, so the update affects zero rows. The cascade releases seats
+// but never requests a refund, so Confirm must still ask for it.
+func TestConfirm_CascadeCancelledFirst_StillRequestsRefund(t *testing.T) {
+	bookingRepo := mocks.NewMockBookingRepository(t)
+	ctx := context.Background()
+	pending := fixtures.NewTestBooking(
+		fixtures.WithBookingID("book-1"),
+		fixtures.WithBookingEventID("event-1"),
+	)
+	pending.Status = "pending"
+	cancelled := fixtures.NewTestBooking(
+		fixtures.WithBookingID("book-1"),
+		fixtures.WithBookingEventID("event-1"),
+	)
+	cancelled.Status = "cancelled"
+
+	// First read sees pending; the re-read after losing the race sees cancelled.
+	bookingRepo.EXPECT().FindByID(ctx, "book-1").Return(pending, nil).Once()
+	bookingRepo.EXPECT().FindByID(ctx, "book-1").Return(cancelled, nil).Once()
+	bookingRepo.EXPECT().TransitionAndReleaseSeats(ctx, mock.Anything, "cancelled").Return(false, nil)
+
+	ob := &recordingOutbox{}
+	svc, es := newBookingService(t, bookingRepo, mocks.NewMockSeatCounter(t), mocks.NewMockEventConsumer(t), ob)
+	es.EXPECT().IsPublished(ctx, "event-1").Return(false, nil)
+
+	err := svc.Confirm(ctx, "book-1", "txn-1")
+	require.NoError(t, err)
+	require.Len(t, ob.events, 1, "losing the cancellation race must not drop the refund")
+	ev, ok := ob.events[0].payload.(sdto.RefundRequested)
+	require.True(t, ok)
+	assert.Equal(t, "txn-1", ev.TransactionID)
+	assert.Equal(t, "event_not_published", ev.Reason)
 }
 
 func TestConfirm_StatusCheckError(t *testing.T) {

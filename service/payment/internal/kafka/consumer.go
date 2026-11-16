@@ -16,6 +16,7 @@ type PaymentConsumer struct {
 	concurrency int
 
 	eventCancelledFn  func(context.Context, string) error
+	refundRequestedFn func(context.Context, sdomain.RefundRequested) error
 	payoutRequestedFn func(context.Context, sdomain.PayoutRequested) error
 }
 
@@ -38,6 +39,14 @@ func (c *PaymentConsumer) OnPayoutRequested(
 	c.payoutRequestedFn = fn
 }
 
+// OnRefundRequested registers the handler for late-payment refund requests.
+func (c *PaymentConsumer) OnRefundRequested(
+	ctx context.Context,
+	fn func(context.Context, sdomain.RefundRequested) error,
+) {
+	c.refundRequestedFn = fn
+}
+
 // Start begins consuming reservation and event lifecycle topics.
 func (c *PaymentConsumer) Start(ctx context.Context) error {
 	time.Sleep(500 * time.Millisecond)
@@ -55,6 +64,24 @@ func (c *PaymentConsumer) Start(ctx context.Context) error {
 			}
 			if c.eventCancelledFn != nil {
 				return c.eventCancelledFn(ctx, event.EventID)
+			}
+			return nil
+		},
+	)
+
+	startConsumer(
+		ctx,
+		c.brokers,
+		c.groupID,
+		c.concurrency,
+		sdomain.TopicRefundRequested,
+		func(ctx context.Context, msg sharedkafka.Message) error {
+			var event sdomain.RefundRequested
+			if err := json.Unmarshal(msg.Value, &event); err != nil {
+				return err
+			}
+			if c.refundRequestedFn != nil {
+				return c.refundRequestedFn(ctx, event)
 			}
 			return nil
 		},

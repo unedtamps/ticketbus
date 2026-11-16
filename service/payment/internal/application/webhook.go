@@ -120,6 +120,23 @@ func (s *PaymentService) HandleSessionWebhook(
 // requestLatePaymentRefund creates a refund request when a payment completed
 // after the booking was already expired. Idempotent per transaction.
 func (s *PaymentService) requestLatePaymentRefund(ctx context.Context, txn *domain.Transaction) {
+	if err := s.createLateRefund(ctx, txn, "late_payment"); err != nil {
+		s.logger.Error("failed to create late payment refund", "txn_id", txn.ID, "error", err)
+		return
+	}
+	s.logger.Warn("late payment refunded", "txn_id", txn.ID)
+}
+
+// createLateRefund is the single refund path for money captured after the
+// booking could no longer be confirmed. It is idempotent per transaction: the
+// repository refuses a second refund for the same transaction, which makes the
+// "late-payment:" key and the cancel path's "event-cancelled:" key converge on
+// one refund instead of two.
+func (s *PaymentService) createLateRefund(
+	ctx context.Context,
+	txn *domain.Transaction,
+	reason string,
+) error {
 	refund := &domain.RefundRequest{
 		ID:             uuid.NewString(),
 		EventID:        txn.EventID,
@@ -129,7 +146,7 @@ func (s *PaymentService) requestLatePaymentRefund(ctx context.Context, txn *doma
 		AmountRupiah:   int64(txn.AmountRupiah),
 		Currency:       txn.Currency,
 		Status:         domain.RefundPending,
-		Reason:         "late_payment",
+		Reason:         reason,
 		IdempotencyKey: "late-payment:" + txn.ID,
 		// ProviderRef stays empty until the executor submits the payout: the
 		// payment-session id here made the reconciliation poll treat a
@@ -139,12 +156,11 @@ func (s *PaymentService) requestLatePaymentRefund(ctx context.Context, txn *doma
 		if errors.Is(err, domain.ErrRefundBlockedByPayout) {
 			s.logger.Warn("late payment refund skipped: organizer payout is pending or paid out",
 				"txn_id", txn.ID)
-			return
+			return nil
 		}
-		s.logger.Error("failed to create late payment refund", "txn_id", txn.ID, "error", err)
-		return
+		return err
 	}
-	s.logger.Warn("late payment refunded", "txn_id", txn.ID)
+	return nil
 }
 
 // payoutWebhookPayload parses a gateway payout callback. Xendit wraps the

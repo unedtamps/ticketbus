@@ -8,10 +8,15 @@ import (
 
 // Config holds all configuration for the mail service.
 type Config struct {
-	AppEnv              string `env:"APP_ENV,required,notEmpty"`
-	Port                string `env:"PORT,required,notEmpty"`
-	KafkaBrokers        string `env:"KAFKA_BROKERS,required,notEmpty"`
-	ConsumerConcurrency int    `env:"CONSUMER_CONCURRENCY,required,notEmpty"`
+	AppEnv                string `env:"APP_ENV,required,notEmpty"`
+	Port                  string `env:"PORT,required,notEmpty"`
+	KafkaBrokers          string `env:"KAFKA_BROKERS,required,notEmpty"`
+	ConsumerConcurrency   int    `env:"CONSUMER_CONCURRENCY,required,notEmpty"`
+	ConsumerMaxAttempts   int    `env:"CONSUMER_MAX_ATTEMPTS" envDefault:"5"`
+	ConsumerRetryBaseMs   int    `env:"CONSUMER_RETRY_BASE_MS" envDefault:"200"`
+	ConsumerRetryMaxMs    int    `env:"CONSUMER_RETRY_MAX_MS" envDefault:"5000"`
+	ConsumerRetryBudgetMs int    `env:"CONSUMER_RETRY_BUDGET_MS" envDefault:"30000"`
+	ConsumerDLQTopic      string `env:"CONSUMER_DLQ_TOPIC" envDefault:"mail.dlq"`
 
 	// SMTP delivery. MailDev in dev accepts any credentials, so none are
 	// configured; a real server would add SMTP_USER/SMTP_PASS later.

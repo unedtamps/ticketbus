@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	sdto "github.com/unedtamps/ticketbus/pkg/dto"
+	sharedkafka "github.com/unedtamps/ticketbus/pkg/kafka"
 	"github.com/unedtamps/ticketbus/pkg/log"
 	"github.com/unedtamps/ticketbus/pkg/outbox"
 	"github.com/unedtamps/ticketbus/pkg/testinfra"
@@ -82,7 +83,11 @@ func startContainers() *TestEnv {
 	refundDestRepo := paypostgres.NewRefundDestinationRepo(infra.Pool)
 	payoutRepo := paypostgres.NewPayoutRepo(infra.Pool, "mock")
 	mockProcessor := processor.NewMockProcessor()
-	payConsumer := paykafka.NewPaymentConsumer(infra.Brokers, consumerGroup, 1)
+	payConsumer := paykafka.NewPaymentConsumer(
+		infra.Brokers, consumerGroup, 1,
+		sharedkafka.NewRetryPolicy(3, 10, 50, 500),
+		sharedkafka.NewDLQPublisher(infra.Producer, "payment.dlq-test"),
+	)
 
 	svc := payapp.NewPaymentService(
 		txnRepo, refundRepo, refundDestRepo, payoutRepo, mockProcessor, payConsumer,

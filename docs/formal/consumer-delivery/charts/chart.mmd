@@ -1,0 +1,40 @@
+---
+title: "One message, one partition: commit only after it is resolved"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Arrived
+    lg1: Working
+    lg2: Retry
+    lg3: DLQ
+    lg4: Done
+  }
+  class lg0 blue
+  class lg1 yellow
+  class lg2 purple
+  class lg3 orange
+  class lg4 teal
+  s0: Message read
+  s1: Handling
+  s2: Writing to dead letter
+  s3: Resolved, not committed
+  s4: Waiting to retry
+  s5: Committed
+  s6: Dead letter unavailable, waiting
+  [*] --> s0
+  s0 --> s1: the message is read from the partition
+  s1 --> s2: the handler rejects the message or the retries run out
+  s1 --> s3: the handler succeeds
+  s1 --> s4: the handler fails [while attempts remain]
+  s2 --> s3: the dead letter is written
+  s2 --> s6: the dead letter write fails
+  s3 --> s5: the offset is committed
+  s4 --> s1: it waits, then retries
+  s6 --> s2: it waits, then writes the dead letter again
+  class s0 blue
+  class s1 yellow
+  class s2 orange
+  class s3 teal
+  class s4 purple
+  class s5 teal
+  class s6 orange

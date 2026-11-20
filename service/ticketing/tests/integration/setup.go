@@ -28,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	sdomain "github.com/unedtamps/ticketbus/pkg/dto"
+	sharedkafka "github.com/unedtamps/ticketbus/pkg/kafka"
 	"github.com/unedtamps/ticketbus/pkg/log"
 	"github.com/unedtamps/ticketbus/pkg/outbox"
 	"github.com/unedtamps/ticketbus/pkg/s3"
@@ -84,7 +85,11 @@ func startContainers() *TestEnv {
 	bookingRepo := eventpostgres.NewBookingRepo(infra.Pool)
 	eventStatusRepo := eventpostgres.NewEventStatusRepo(infra.Pool)
 	ticketingOutbox := outbox.NewStore(infra.Pool)
-	consumer := eventkafka.NewTicketingConsumer(infra.Brokers, consumerGroup, 1)
+	consumer := eventkafka.NewTicketingConsumer(
+		infra.Brokers, consumerGroup, 1,
+		sharedkafka.NewRetryPolicy(3, 10, 50, 500),
+		sharedkafka.NewDLQPublisher(infra.Producer, "ticketing.dlq-test"),
+	)
 
 	// The payment service is not running: the reserve path writes a
 	// payment.initiate outbox row, and the REST dispatcher hands it to this

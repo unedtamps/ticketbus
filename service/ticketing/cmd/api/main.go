@@ -87,21 +87,29 @@ func main() {
 	restDispatcher := ticketingpayment.NewDispatcher(pool, paymentClient, logger, cfg.RestDispatchPollMs)
 
 	kafkaBrokers := strings.Split(cfg.KafkaBrokers, ",")
+	kafkaProducer := sharedkafka.NewProducer(kafkaBrokers)
+	consumerRetry := sharedkafka.NewRetryPolicy(
+		cfg.ConsumerMaxAttempts, cfg.ConsumerRetryBaseMs,
+		cfg.ConsumerRetryMaxMs, cfg.ConsumerRetryBudgetMs,
+	)
+	dlqPublisher := sharedkafka.NewDLQPublisher(kafkaProducer, cfg.ConsumerDLQTopic)
 	consumer := eventkafka.NewTicketingConsumer(
 		kafkaBrokers,
 		"ticketing-service",
 		cfg.ConsumerConcurrency,
+		consumerRetry,
+		dlqPublisher,
 	)
 	defer consumer.Close()
 
 	outboxStore := outbox.NewStore(pool)
-	kafkaProducer := sharedkafka.NewProducer(kafkaBrokers)
 	if err := sharedkafka.EnsureTopics(kafkaBrokers, []string{
 		"event.cancelled",
 		sdomain.TopicTicketIssued,
 		"payment.completed", "payment.expired",
 		sdomain.TopicPayoutRequested, sdomain.TopicPayoutCompleted,
 		sdomain.TopicRefundRequested,
+		cfg.ConsumerDLQTopic,
 	}, 4, 3); err != nil {
 		logger.Error("failed to ensure kafka topics", "error", err)
 		os.Exit(1)
@@ -140,6 +148,7 @@ func main() {
 		return eventSvc.HandlePayoutCompleted(ctx, evt)
 	})
 	go outboxWorker.Run(ctx)
+	go sharedkafka.RunDLQ(ctx, logger, kafkaBrokers, "ticketing-service-dlq", cfg.ConsumerDLQTopic)
 	go restDispatcher.Run(ctx)
 	if err := bookingSvc.StartConsumers(ctx); err != nil {
 		logger.Error("failed to start kafka consumers", "error", err)

@@ -76,16 +76,24 @@ func main() {
 	}
 
 	kafkaBrokers := strings.Split(cfg.KafkaBrokers, ",")
-	consumer := paykafka.NewPaymentConsumer(kafkaBrokers, "payment-service", cfg.ConsumerConcurrency)
+	kafkaProducer := sharedkafka.NewProducer(kafkaBrokers)
+	consumerRetry := sharedkafka.NewRetryPolicy(
+		cfg.ConsumerMaxAttempts, cfg.ConsumerRetryBaseMs,
+		cfg.ConsumerRetryMaxMs, cfg.ConsumerRetryBudgetMs,
+	)
+	dlqPublisher := sharedkafka.NewDLQPublisher(kafkaProducer, cfg.ConsumerDLQTopic)
+	consumer := paykafka.NewPaymentConsumer(
+		kafkaBrokers, "payment-service", cfg.ConsumerConcurrency, consumerRetry, dlqPublisher,
+	)
 	defer consumer.Close()
 
-	kafkaProducer := sharedkafka.NewProducer(kafkaBrokers)
 	if err := sharedkafka.EnsureTopics(kafkaBrokers, []string{
 		"event.cancelled",
 		"payment.completed", "payment.expired",
 		sdomain.TopicPayoutRequested, sdomain.TopicPayoutCompleted,
 		sdomain.TopicRefundCompleted,
 		sdomain.TopicRefundRequested,
+		cfg.ConsumerDLQTopic,
 	}, 4, 3); err != nil {
 		logger.Error("failed to ensure kafka topics", "error", err)
 		os.Exit(1)
@@ -122,6 +130,7 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go outboxWorker.Run(ctx)
+	go sharedkafka.RunDLQ(ctx, logger, kafkaBrokers, "payment-service-dlq", cfg.ConsumerDLQTopic)
 	go runner.Run(ctx)
 	_ = svc.StartConsumer(ctx)
 	svc.StartExpiryPoller(ctx, cfg.ExpiryPollSec)

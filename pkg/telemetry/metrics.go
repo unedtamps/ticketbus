@@ -11,8 +11,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 )
 
-// defaultExportInterval is how often metrics are pushed. Long enough to be
-// cheap, short enough that a Grafana refresh is not mostly empty.
 const defaultExportInterval = 60 * time.Second
 
 // newMeterProvider builds the metric pipeline, or nil when metrics are
@@ -40,10 +38,6 @@ func newMeterProvider(ctx context.Context, res *resource.Resource) (*sdkmetric.M
 	), nil
 }
 
-// exportInterval honours OTEL_METRIC_EXPORT_INTERVAL (milliseconds). The Go SDK
-// does not read that variable itself, so it is parsed here; anything
-// unparseable or non-positive falls back to the default rather than failing
-// startup over a typo.
 func exportInterval() time.Duration {
 	raw := os.Getenv("OTEL_METRIC_EXPORT_INTERVAL")
 	if raw == "" {

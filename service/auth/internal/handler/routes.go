@@ -18,7 +18,7 @@ func (h *AuthHandler) Routes() chi.Router {
 	// ForwardAuth endpoint for Traefik
 	r.Get("/api/auth/verify", h.Verify)
 
-	// Protected routes (JWT via Kong header OR direct Bearer token)
+	// Protected routes (forward-auth headers or direct Bearer token)
 	r.Group(func(r chi.Router) {
 		r.Use(sharedhttp.WithUserContext)
 		r.Use(h.BearerAuth)

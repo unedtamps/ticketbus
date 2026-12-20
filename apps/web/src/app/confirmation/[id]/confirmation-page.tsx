@@ -68,7 +68,6 @@ export default function ConfirmationPage() {
 
   return (
     <div className="max-w-4xl mx-auto fade-up">
-      {/* Outcome — driven by the booking's real status, never assumed. */}
       <div className="text-center mt-4 mb-9">
         <div className="w-16 h-16 rounded-full bg-[#E7EEFF] flex items-center justify-center mx-auto mb-5">
           <CheckCircle2 className="w-8 h-8 text-[#2450D9]" />
@@ -110,11 +109,6 @@ export default function ConfirmationPage() {
         </div>
       </div>
 
-      {/* One stub per ticket line, regardless of status — the same layout
-          whether or not the payment has settled, so the page does not change
-          shape under the customer. The backend has no per-attendee ticket
-          entity, so each stub represents the ticket type and quantity bought:
-          it does not invent holder names or seat numbers. */}
       {booking.items.length > 0 && (
         <div className="grid gap-5 sm:grid-cols-2 mb-8">
           {booking.items.map((item) => (
@@ -156,7 +150,6 @@ export default function ConfirmationPage() {
         </div>
       )}
 
-      {/* Totals */}
       <div className="card space-y-2 mb-7">
         {booking.items.map((item) => (
           <div key={item.id} className="flex justify-between text-sm">
@@ -176,7 +169,6 @@ export default function ConfirmationPage() {
         </div>
       </div>
 
-      {/* Actions */}
       <div className="flex flex-wrap justify-center gap-3 pb-8">
         <Link href="/dashboard" className="btn-accent text-sm flex items-center justify-center gap-1.5 px-6">
           <LayoutDashboard className="w-4 h-4" />

@@ -63,8 +63,6 @@ export default async function HomePage() {
   let events: EventItem[] = [];
 
   try {
-    // No-store: a cached copy kept showing a stale list after an event went
-    // live, which read as "the event did not save".
     const res = await fetch(`${API_URL}/api/events?limit=20`, {
       cache: "no-store",
     });
@@ -73,7 +71,6 @@ export default async function HomePage() {
       events = json?.data?.events || [];
     }
   } catch {
-    // Server-side fetch failed — render empty state
   }
 
   return (

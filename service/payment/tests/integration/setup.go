@@ -9,15 +9,7 @@
 // through the internal endpoint that ticketing itself calls, and where a
 // cancelled event would normally arrive from ticketing, tests publish
 // event.cancelled straight to Kafka.
-//
-// Running the suite:
-//
-//	go test -tags=integration ./service/payment/tests/integration/
-//
-// Per-area filtering — test names follow Test<Area>_<Scenario>[_<Variant>]
-// with areas: Payment, Webhook, Mock, Expiry, Refund:
-//
-//	go test -tags=integration -run 'TestPayment|TestWebhook' ./service/payment/tests/integration/
+
 package integration
 
 import (
@@ -30,17 +22,17 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	sdto "github.com/unedtamps/ticketbus/pkg/dto"
+	sharedkafka "github.com/unedtamps/ticketbus/pkg/kafka"
 	"github.com/unedtamps/ticketbus/pkg/log"
 	"github.com/unedtamps/ticketbus/pkg/outbox"
 	"github.com/unedtamps/ticketbus/pkg/testinfra"
-	sdto "github.com/unedtamps/ticketbus/pkg/dto"
 	payapp "github.com/unedtamps/ticketbus/service/payment/internal/application"
+	"github.com/unedtamps/ticketbus/service/payment/internal/disbursement"
 	payhandler "github.com/unedtamps/ticketbus/service/payment/internal/handler"
 	paykafka "github.com/unedtamps/ticketbus/service/payment/internal/kafka"
-	payoutpkg "github.com/unedtamps/ticketbus/service/payment/internal/payout"
 	paypostgres "github.com/unedtamps/ticketbus/service/payment/internal/postgres"
 	"github.com/unedtamps/ticketbus/service/payment/internal/processor"
-	refundpkg "github.com/unedtamps/ticketbus/service/payment/internal/refund"
 )
 
 const (
@@ -91,7 +83,11 @@ func startContainers() *TestEnv {
 	refundDestRepo := paypostgres.NewRefundDestinationRepo(infra.Pool)
 	payoutRepo := paypostgres.NewPayoutRepo(infra.Pool, "mock")
 	mockProcessor := processor.NewMockProcessor()
-	payConsumer := paykafka.NewPaymentConsumer(infra.Brokers, consumerGroup, 1)
+	payConsumer := paykafka.NewPaymentConsumer(
+		infra.Brokers, consumerGroup, 1,
+		sharedkafka.NewRetryPolicy(3, 10, 50, 500),
+		sharedkafka.NewDLQPublisher(infra.Producer, "payment.dlq-test"),
+	)
 
 	svc := payapp.NewPaymentService(
 		txnRepo, refundRepo, refundDestRepo, payoutRepo, mockProcessor, payConsumer,
@@ -106,10 +102,16 @@ func startContainers() *TestEnv {
 	go outbox.NewWorker(infra.Pool, infra.Producer, logger, 1, 200,
 		[]string{"payment.completed", "payment.expired", "payout.completed",
 			sdto.TopicRefundCompleted}).Run(ctxBg)
-	// Reconciliation every second so the async-confirmation tests resolve fast.
-	go payoutpkg.NewDispatcher(infra.Pool, payoutRepo, mockProcessor, logger, 100, 1).Run(ctxBg)
-	// The refund executor sweeps and delivers on the same short cadence.
-	go refundpkg.NewDispatcher(infra.Pool, refundRepo, mockProcessor, logger, 1, 1).Run(ctxBg)
+	// One shared engine drives both ledgers; reconciliation every second so the
+	// async-confirmation tests resolve fast.
+	go disbursement.NewRunner(
+		infra.Pool,
+		disbursement.NewPayoutLedger(payoutRepo),
+		disbursement.NewRefundLedger(refundRepo),
+		mockProcessor,
+		logger,
+		100, 1, 1,
+	).Run(ctxBg)
 	go func() { _ = svc.StartConsumer(ctxBg) }()
 	svc.StartExpiryPoller(ctxBg, 1)
 

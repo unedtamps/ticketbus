@@ -7,15 +7,7 @@
 // The suite imports nothing from the other services. It needs no Kafka and no
 // gateway: it owns identity, so it is the one service that issues real signed
 // JWTs.
-//
-// Running the suite:
-//
-//	go test -tags=integration ./service/auth/tests/integration/
-//
-// Per-area filtering — test names follow Test<Area>_<Scenario>[_<Variant>]
-// with area Auth:
-//
-//	go test -tags=integration -run 'TestAuth' ./service/auth/tests/integration/
+
 package integration
 
 import (

@@ -37,7 +37,6 @@ function NavLink({ href, children, icon: Icon }: { href: string; children: React
 export function Header() {
   const { user, hydrated, loading, isAdmin, isEO, logout } = useAuth();
   const authPending = !hydrated || loading;
-  // Logging out drops the session and redirects, so it asks first.
   const [confirmingLogout, setConfirmingLogout] = useState(false);
 
   return (

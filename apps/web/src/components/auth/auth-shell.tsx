@@ -2,19 +2,6 @@
 
 import type { ComponentType, ReactNode } from "react";
 
-// Two-panel auth layout shared by /login and /register: image panel with a pull
-// quote on the left, form on the right. The image panel is hidden below lg so
-// the form keeps the full width on small screens.
-//
-// The shell still escapes the root layout's `container py-10` so it can use the
-// full window width; w-screen + left-1/2/-translate-x-1/2 cancel the max-width
-// and the negative vertical margin cancels the shared padding. It then insets
-// itself with a slim margin on all sides.
-//
-// Height is pinned to the viewport minus the header (3.5rem plus its 1px bottom
-// border) and minus the vertical margins, so a long form — register with an
-// organizer profile — scrolls inside the form column instead of stretching the
-// page.
 const AUTH_MARGIN = "1rem";
 
 export function AuthShell({ children }: { children: ReactNode }) {

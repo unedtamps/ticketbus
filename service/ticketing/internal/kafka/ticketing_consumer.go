@@ -14,6 +14,8 @@ type TicketingConsumer struct {
 	brokers     []string
 	groupID     string
 	concurrency int
+	retry       sharedkafka.RetryPolicy
+	dlq         *sharedkafka.DLQPublisher
 
 	paymentCompletedFn func(context.Context, string, string) error
 	paymentFailedFn    func(context.Context, string) error
@@ -22,11 +24,19 @@ type TicketingConsumer struct {
 }
 
 // NewTicketingConsumer creates a new Kafka consumer for payment events.
-func NewTicketingConsumer(brokers []string, groupID string, concurrency int) *TicketingConsumer {
+func NewTicketingConsumer(
+	brokers []string,
+	groupID string,
+	concurrency int,
+	retry sharedkafka.RetryPolicy,
+	dlq *sharedkafka.DLQPublisher,
+) *TicketingConsumer {
 	return &TicketingConsumer{
 		brokers:     brokers,
 		groupID:     groupID,
 		concurrency: concurrency,
+		retry:       retry,
+		dlq:         dlq,
 	}
 }
 
@@ -48,10 +58,10 @@ func (c *TicketingConsumer) OnPayoutCompleted(ctx context.Context, fn func(conte
 
 // Start begins consuming from all relevant topics.
 func (c *TicketingConsumer) Start(ctx context.Context) error {
-	startConsumer(ctx, c.brokers, c.groupID, c.concurrency, "payment.completed", func(ctx context.Context, msg sharedkafka.Message) error {
+	c.start(ctx, "payment.completed", func(ctx context.Context, msg sharedkafka.Message) error {
 		var event sdomain.PaymentCompleted
 		if err := json.Unmarshal(msg.Value, &event); err != nil {
-			return err
+			return sharedkafka.Permanent(err)
 		}
 		if c.paymentCompletedFn != nil {
 			return c.paymentCompletedFn(ctx, event.BookingID, event.TransactionID)
@@ -59,10 +69,10 @@ func (c *TicketingConsumer) Start(ctx context.Context) error {
 		return nil
 	})
 
-	startConsumer(ctx, c.brokers, c.groupID, c.concurrency, "payment.expired", func(ctx context.Context, msg sharedkafka.Message) error {
+	c.start(ctx, "payment.expired", func(ctx context.Context, msg sharedkafka.Message) error {
 		var event sdomain.PaymentExpired
 		if err := json.Unmarshal(msg.Value, &event); err != nil {
-			return err
+			return sharedkafka.Permanent(err)
 		}
 		if c.paymentFailedFn != nil {
 			return c.paymentFailedFn(ctx, event.BookingID)
@@ -70,10 +80,10 @@ func (c *TicketingConsumer) Start(ctx context.Context) error {
 		return nil
 	})
 
-	startConsumer(ctx, c.brokers, c.groupID, c.concurrency, "event.cancelled", func(ctx context.Context, msg sharedkafka.Message) error {
+	c.start(ctx, "event.cancelled", func(ctx context.Context, msg sharedkafka.Message) error {
 		var event sdomain.EventCancelled
 		if err := json.Unmarshal(msg.Value, &event); err != nil {
-			return err
+			return sharedkafka.Permanent(err)
 		}
 		if c.eventCancelledFn != nil {
 			return c.eventCancelledFn(ctx, event.EventID)
@@ -81,10 +91,10 @@ func (c *TicketingConsumer) Start(ctx context.Context) error {
 		return nil
 	})
 
-	startConsumer(ctx, c.brokers, c.groupID, c.concurrency, sdomain.TopicPayoutCompleted, func(ctx context.Context, msg sharedkafka.Message) error {
+	c.start(ctx, sdomain.TopicPayoutCompleted, func(ctx context.Context, msg sharedkafka.Message) error {
 		var event sdomain.PayoutCompleted
 		if err := json.Unmarshal(msg.Value, &event); err != nil {
-			return err
+			return sharedkafka.Permanent(err)
 		}
 		if c.payoutCompletedFn != nil {
 			return c.payoutCompletedFn(ctx, event)
@@ -99,9 +109,20 @@ func (c *TicketingConsumer) Start(ctx context.Context) error {
 // Close is a no-op; consumers shut down when context is cancelled.
 func (c *TicketingConsumer) Close() error { return nil }
 
-func startConsumer(ctx context.Context, brokers []string, groupID string, concurrency int, topic string, handler sharedkafka.Handler) {
+func (c *TicketingConsumer) start(ctx context.Context, topic string, handler sharedkafka.Handler) {
+	// kafka-go runs every Reader as its own member of the consumer group.
+	// Creating a service's topic readers at the same instant makes the joins
+	// race, and the group can settle with readers that never receive an
+	// assignment. Start them one at a time.
 	time.Sleep(500 * time.Millisecond)
-	consumer := sharedkafka.NewConsumer(brokers, topic, groupID, sharedkafka.WithConcurrency(concurrency))
+	consumer := sharedkafka.NewConsumer(
+		c.brokers,
+		topic,
+		c.groupID,
+		sharedkafka.WithConcurrency(c.concurrency),
+		sharedkafka.WithRetry(c.retry),
+		sharedkafka.WithDLQ(c.dlq),
+	)
 	go func() {
 		defer consumer.Close()
 		_ = consumer.Consume(ctx, handler)

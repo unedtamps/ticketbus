@@ -1,21 +1,3 @@
-# Observability stack — logs only, phase 1a.
-#
-# Deliberately standalone: it shares no network with docker-compose.yml because
-# the collector reads the host filesystem rather than talking to your services.
-# Bring it up whenever you want logs; `make dev` does not depend on it.
-#
-#   make obs-up      start collector + Loki + Grafana
-#   make obs-down    stop and discard
-#
-# Host ports are chosen to avoid collisions with the app stack. Note Grafana is
-# on 3300, NOT 3000: the Next.js dev server already binds 3000 (see
-# traefik/dynamic.yml).
-#
-# Phase 1b (not yet enabled here) will add a second filelog receiver plus a
-# read-only mount of /var/lib/docker/containers so infra and e2e container logs
-# are captured too. That mount is root-only, which is why the collector is
-# pinned to uid 0 in this file's comment below.
-
 services:
   collector:
     image: otel/opentelemetry-collector-contrib:0.161.0

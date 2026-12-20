@@ -67,6 +67,8 @@ type RefundRepository interface {
 	// FindByProviderRef locates the refund that owns a gateway payout id —
 	// payout webhooks address refunds by their gateway payout id.
 	FindByProviderRef(ctx context.Context, providerRef string) (*RefundRequest, error)
+	// FindByID returns one refund by its own id.
+	FindByID(ctx context.Context, id string) (*RefundRequest, error)
 	// ListDispatchedStale returns processing refunds already sent to the
 	// gateway (provider_ref set) and untouched since olderThan — the
 	// reconciliation poll's work queue.
@@ -173,6 +175,7 @@ type PreparedPayout struct {
 // EventConsumer defines the contract for consuming reservation events.
 type EventConsumer interface {
 	OnEventCancelled(ctx context.Context, fn func(ctx context.Context, eventID string) error)
+	OnRefundRequested(ctx context.Context, fn func(ctx context.Context, evt dto.RefundRequested) error)
 	OnPayoutRequested(ctx context.Context, fn func(ctx context.Context, evt dto.PayoutRequested) error)
 	Start(ctx context.Context) error
 	Close() error

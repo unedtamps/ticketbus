@@ -9,14 +9,19 @@ import (
 
 // Config holds all configuration for the payment service.
 type Config struct {
-	AppEnv              string `env:"APP_ENV,required,notEmpty"`
-	Port                string `env:"PORT,required,notEmpty"`
-	DatabaseURL         string `env:"DATABASE_URL,required,notEmpty"`
-	KafkaBrokers        string `env:"KAFKA_BROKERS,required,notEmpty"`
-	WebhookBaseURL      string `env:"WEBHOOK_BASE_URL,required,notEmpty"`
-	ConsumerConcurrency int    `env:"CONSUMER_CONCURRENCY,required,notEmpty"`
-	OutboxConcurrency   int    `env:"OUTBOX_CONCURRENCY,required,notEmpty"`
-	OutboxPollMs        int    `env:"OUTBOX_POLL_MS,required,notEmpty"`
+	AppEnv                string `env:"APP_ENV,required,notEmpty"`
+	Port                  string `env:"PORT,required,notEmpty"`
+	DatabaseURL           string `env:"DATABASE_URL,required,notEmpty"`
+	KafkaBrokers          string `env:"KAFKA_BROKERS,required,notEmpty"`
+	WebhookBaseURL        string `env:"WEBHOOK_BASE_URL,required,notEmpty"`
+	ConsumerConcurrency   int    `env:"CONSUMER_CONCURRENCY,required,notEmpty"`
+	ConsumerMaxAttempts   int    `env:"CONSUMER_MAX_ATTEMPTS" envDefault:"5"`
+	ConsumerRetryBaseMs   int    `env:"CONSUMER_RETRY_BASE_MS" envDefault:"200"`
+	ConsumerRetryMaxMs    int    `env:"CONSUMER_RETRY_MAX_MS" envDefault:"5000"`
+	ConsumerRetryBudgetMs int    `env:"CONSUMER_RETRY_BUDGET_MS" envDefault:"30000"`
+	ConsumerDLQTopic      string `env:"CONSUMER_DLQ_TOPIC" envDefault:"payment.dlq"`
+	OutboxConcurrency     int    `env:"OUTBOX_CONCURRENCY,required,notEmpty"`
+	OutboxPollMs          int    `env:"OUTBOX_POLL_MS,required,notEmpty"`
 
 	// Provider: "mock" (dev/tests) or "xendit" (sandbox/live).
 	Provider string `env:"PROVIDER,required,notEmpty"`

@@ -459,19 +459,19 @@ func (h *PaymentHandler) ListRefunds(w http.ResponseWriter, r *http.Request) {
 	out := make([]RefundAdminResponse, 0, len(refunds))
 	for _, refund := range refunds {
 		out = append(out, RefundAdminResponse{
-			ID:            refund.ID,
-			BookingID:     refund.BookingID,
-			EventID:       refund.EventID,
-			CustomerEmail: refund.CustomerEmail,
-			AmountRupiah:  refund.AmountRupiah,
-			Currency:      refund.Currency,
-			Status:        refund.Status,
-			Reason:        refund.Reason,
+			ID:             refund.ID,
+			BookingID:      refund.BookingID,
+			EventID:        refund.EventID,
+			CustomerEmail:  refund.CustomerEmail,
+			AmountRupiah:   refund.AmountRupiah,
+			Currency:       refund.Currency,
+			Status:         refund.Status,
+			Reason:         refund.Reason,
 			ProviderRef:    refund.ProviderRef,
 			FailureReason:  refund.FailureReason,
 			HasDestination: refund.HasDestination,
 			CreatedAt:      refund.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-			ProcessedAt:   formatTime(refund.ProcessedAt),
+			ProcessedAt:    formatTime(refund.ProcessedAt),
 		})
 	}
 	sharedhttp.OK(w, out)
@@ -482,6 +482,10 @@ func (h *PaymentHandler) ListRefunds(w http.ResponseWriter, r *http.Request) {
 func (h *PaymentHandler) RetryRefund(w http.ResponseWriter, r *http.Request) {
 	refundID := chi.URLParam(r, "id")
 	if err := h.svc.RetryRefund(r.Context(), refundID); err != nil {
+		if errors.Is(err, domain.ErrRefundInFlight) {
+			sharedhttp.Conflict(w, err.Error())
+			return
+		}
 		sharedhttp.BadRequest(w, "refund is not retryable")
 		return
 	}

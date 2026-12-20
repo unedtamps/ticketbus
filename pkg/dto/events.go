@@ -116,6 +116,25 @@ const TopicRefundDisbursement = "refund.disbursement"
 // settles. Consumers: ticketing (booking status) and mail (customer notice).
 const TopicRefundCompleted = "refund.completed"
 
+// TopicRefundRequested is the Kafka topic ticketing publishes when a completed
+// payment can no longer become a ticket: the booking was cancelled or expired
+// while the money was in flight, or the event was taken down before the
+// confirmation landed. Payment consumes it and creates the refund.
+const TopicRefundRequested = "refund.requested"
+
+// RefundRequested asks payment to refund one completed transaction.
+//
+// Only the transaction id is trusted here: payment reads the amount, customer
+// and event from its own ledger, so a stale ticketing copy cannot change what
+// gets refunded.
+type RefundRequested struct {
+	TransactionID string    `json:"transaction_id"`
+	BookingID     string    `json:"booking_id"`
+	EventID       string    `json:"event_id"`
+	Reason        string    `json:"reason"`
+	At            time.Time `json:"at"`
+}
+
 // RefundDisbursementRequested is the payment outbox payload that drives one
 // refund payout. Destinations come from the customer's registered refund
 // account, since VA/retail-outlet payments cannot refund to source.

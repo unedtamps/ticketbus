@@ -19,6 +19,13 @@ var (
 	// ErrPayoutNotDispatched means the payout attempt exists but has not been
 	// sent to the gateway yet, so it has no gateway reference to confirm.
 	ErrPayoutNotDispatched = errors.New("payout not dispatched")
+	// ErrRefundBlockedByPayout rejects an automatic refund when the transaction
+	// is already part of a pending or paid-out organizer payout. Paying both
+	// sides would double-spend the same transaction.
+	ErrRefundBlockedByPayout = errors.New("refund blocked: organizer payout is pending or paid out")
+	// ErrRefundInFlight means the refund was sent to the gateway but has not
+	// reached a terminal state, so retrying it could double-pay.
+	ErrRefundInFlight = errors.New("refund payout is still in flight")
 	// ErrInvalidInput rejects a malformed caller-supplied payload.
 	ErrInvalidInput = errors.New("invalid input")
 	// ErrInvalidWebhook marks a malformed webhook body (bad JSON, missing

@@ -28,8 +28,15 @@ Reserve → payment handoff is asynchronous too, but over REST (never Kafka):
   └─ payment.initiate   ticketing → payment (outbox row → background REST dispatcher
                           → POST /api/payments/internal; payment idempotent per booking_id)
 
-Payout → gateway uses the same outbox-rest pattern inside payment:
-  └─ payment.disbursement payment → Xendit Payouts API (outbox row → payout REST dispatcher)
+Payout and refund → gateway share one engine inside payment:
+  └─ payment.disbursement / refund.disbursement
+       → shared disbursement engine (one outbox loop, one outcome mapper)
+       → Xendit Payouts API
+
+The shared engine in `service/payment/internal/disbursement` executes both
+flows, but the ledgers stay separate: `payouts` + `event_payout_attempts` for
+organizer batches, `refund_requests` for per-transaction customer refunds. The
+triggers, aggregation rules, and admin surfaces remain business-specific.
 
 Seat availability is authoritative in PostgreSQL:
   └─ ticket_types.available_seat — atomic seat counter (conditional UPDATE ... WHERE available_seat >= qty)
@@ -85,7 +92,7 @@ This guarantees **at-least-once delivery** and eliminates the dual-write problem
 |---------|----------|------|----------|-----------------|
 | `auth-service` | Go | 8081 | `auth_db` (5432) | Customer/organizer registration, login, JWT (access 15m, refresh 7d), Traefik ForwardAuth `verify`, organizer profiles, admin seed from `ADMIN_SEEDS` |
 | `ticketing-service` | Go | 8082 | `ticketing_db` (5433) | Event CRUD, admin approval workflow, live seat counters, reservation holds (`RESERVATION_TTL`), booking transitions, cancel cascade, organizer payout accounts + per-event payouts, outbox: `event.cancelled`, `ticket.issued`, `payout.requested` (Kafka) + `payment.initiate` (REST dispatcher → payment) |
-| `payment-service` | Go | 8083 | `payment_db` (5435) | Transaction lifecycle (`initiated → pending → completed \| expired`), gateway session creation via pluggable `mock`/`xendit` processor, webhook ingestion, expiry poller, refund requests + executor (Payouts API to the customer's registered refund destination), event payout aggregation + Xendit Payouts API, outbox: `payment.*`, `payout.completed`, `refund.completed` |
+| `payment-service` | Go | 8083 | `payment_db` (5435) | Transaction lifecycle (`initiated → pending → completed \| expired`), gateway session creation via pluggable `mock`/`xendit` processor, webhook ingestion, expiry poller, refund requests, and the shared disbursement engine for both customer refunds and event payouts (Payouts API), outbox: `payment.*`, `payout.completed`, `refund.completed` |
 | `mail-service` | Go | 8084 | — (stateless) | Consumes `ticket.issued` (e-ticket per item), `event.cancelled` (booker notice + refund-account CTA) and `refund.completed` (payout sent / needs a corrected destination); sends over SMTP (MailDev in dev); no database |
 | `web` | Next.js 16 | 3000 | — | TanStack Query data fetching, `proxy.ts` route guards, ticket-stub UI, toasts, ConfirmDialog, Tooltip, SSR homepage |
 
@@ -235,7 +242,7 @@ the raw enum never leaks. Codes that are the platform's fault
 (`INSUFFICIENT_BALANCE`, `SLS_SENDER`, transient transfer errors) are worded so
 the buyer is not told to fix their own account.
 
-The executor pays refunds through the **Payouts API** to the customer's
+The shared disbursement engine pays refunds through the **Payouts API** to the customer's
 registered refund destination (`customer_refund_destinations`, set once from
 the dashboard under **Rekening Refund**). Every channel routes through this
 one rail — Xendit's Refund API cannot cover VA and retail-outlet payments,
@@ -273,7 +280,7 @@ payment consumes payout.requested
           + lock completed / refund_status='none' / payout_status IN ('none','failed') txns
           + transactions.payout_status='pending'
           + outbox payment.disbursement{attempt}
-        │ payment REST dispatcher → Xendit Payouts API
+        │ payment shared disbursement engine → Xendit Payouts API
   POST /v2/payouts  channel_code=ID_<BANK>, account_holder_name, account_number,
                     Idempotency-Key=payout-<payout_id>-<attempt>
   terminal status (COMPLETED)

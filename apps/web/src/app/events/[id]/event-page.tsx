@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { adminApi } from "@/lib/admin-api";
@@ -81,6 +81,13 @@ export default function EventPage() {
   const [selectedTickets, setSelectedTickets] = useState<
     Record<string, number>
   >({});
+  const reserveKeyRef = useRef<string | null>(null);
+
+  // A new selection is a new intent, so it gets a new key. A retry of the same
+  // selection keeps the existing key.
+  useEffect(() => {
+    reserveKeyRef.current = null;
+  }, [selectedTickets]);
 
   const eventQuery = useQuery({
     queryKey: ["event", id],
@@ -89,21 +96,29 @@ export default function EventPage() {
   });
 
   const reserveMutation = useMutation({
-    mutationFn: (
+    mutationFn: (input: {
       items: {
         ticket_type_id: string;
         quantity: number;
         unit_price_rupiah: number;
-      }[],
-    ) =>
-      api.post<ReservationResponse>("/api/bookings/reserve", {
-        event_id: id,
-        items,
-      }),
+      }[];
+      key: string;
+    }) =>
+      api.post<ReservationResponse>(
+        "/api/bookings/reserve",
+        { event_id: id, items: input.items },
+        { "Idempotency-Key": input.key },
+      ),
     onSuccess: (data) => {
+      reserveKeyRef.current = null;
       router.push("/checkout/" + data.booking_id);
     },
-    onError: (err: Error) => {
+    onError: (err: Error & { status?: number }) => {
+      // Keep the key on a network/5xx failure so the retry can replay. A 4xx
+      // is a definitive answer, so the next attempt is a new intent.
+      if (err.status !== undefined && err.status < 500) {
+        reserveKeyRef.current = null;
+      }
       toast.error(err.message);
     },
   });
@@ -139,13 +154,17 @@ export default function EventPage() {
       router.push("/login");
       return;
     }
-    reserveMutation.mutate(
-      orderItems.map((i) => ({
+    if (!reserveKeyRef.current) {
+      reserveKeyRef.current = crypto.randomUUID();
+    }
+    reserveMutation.mutate({
+      items: orderItems.map((i) => ({
         ticket_type_id: i.ticket_type_id,
         quantity: i.quantity,
         unit_price_rupiah: i.unit_price_rupiah,
       })),
-    );
+      key: reserveKeyRef.current,
+    });
   }
   if (eventQuery.isLoading) {
     return (
@@ -302,9 +321,6 @@ export default function EventPage() {
             <>
               <div className="flex flex-col">
                 {event.ticket_types.map((tt, idx) => {
-                  // Seats only become sellable once the event is published, and
-                  // the counter is only meaningful then. Showing the raw 0 for a
-                  // pending event read as "100% sold / sold out".
                   const onSale = event.event.status === "published";
                   const available = onSale ? tt.available : tt.quantity;
                   const soldCount = tt.quantity - available;

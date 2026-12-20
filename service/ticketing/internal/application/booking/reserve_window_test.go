@@ -49,7 +49,7 @@ func TestReserve_EventNotPublished(t *testing.T) {
 	items := []domain.BookingItem{
 		*fixtures.NewTestBookingItem(fixtures.WithBookingItemTicketTypeID("vip"), fixtures.WithBookingItemQuantity(1), fixtures.WithBookingItemUnitPrice(10000)),
 	}
-	_, err := svc.svc.Reserve(context.Background(), "user-1", "user@example.com", "event-1", items)
+	_, _, err := svc.svc.Reserve(context.Background(), "user-1", "user@example.com", "event-1", items, testIdempotencyKey)
 	assert.ErrorIs(t, err, domain.ErrEventNotActive)
 }
 
@@ -60,7 +60,7 @@ func TestReserve_EventNotStarted(t *testing.T) {
 	items := []domain.BookingItem{
 		*fixtures.NewTestBookingItem(fixtures.WithBookingItemTicketTypeID("vip"), fixtures.WithBookingItemQuantity(1), fixtures.WithBookingItemUnitPrice(10000)),
 	}
-	_, err := svc.svc.Reserve(context.Background(), "user-1", "user@example.com", "event-1", items)
+	_, _, err := svc.svc.Reserve(context.Background(), "user-1", "user@example.com", "event-1", items, testIdempotencyKey)
 	assert.ErrorIs(t, err, domain.ErrEventNotStarted)
 }
 
@@ -71,7 +71,7 @@ func TestReserve_EventEnded(t *testing.T) {
 	items := []domain.BookingItem{
 		*fixtures.NewTestBookingItem(fixtures.WithBookingItemTicketTypeID("vip"), fixtures.WithBookingItemQuantity(1), fixtures.WithBookingItemUnitPrice(10000)),
 	}
-	_, err := svc.svc.Reserve(context.Background(), "user-1", "user@example.com", "event-1", items)
+	_, _, err := svc.svc.Reserve(context.Background(), "user-1", "user@example.com", "event-1", items, testIdempotencyKey)
 	assert.ErrorIs(t, err, domain.ErrEventEnded)
 }
 
@@ -93,14 +93,15 @@ func TestReserve_HoldOutlivesEvent(t *testing.T) {
 		*fixtures.NewTestBookingItem(fixtures.WithBookingItemTicketTypeID("vip"), fixtures.WithBookingItemQuantity(1), fixtures.WithBookingItemUnitPrice(10000)),
 	}
 	seatCounter.EXPECT().GetPrice(ctx, "event-1", "vip").Return(10000, nil)
-	bookingRepo.EXPECT().CreateReservation(ctx, mock.Anything, mock.Anything).Return(nil)
+	bookingRepo.EXPECT().CreateReservation(ctx, mock.Anything, mock.Anything).Return(false, nil, nil)
 
 	svc := booking.NewBookingService(
 		bookingRepo, seatCounter, consumer, eventStatus,
 		outbox.NoopStore{}, invLogger, 300,
 	)
-	res, err := svc.Reserve(ctx, "user-1", "user@example.com", "event-1", items)
+	res, replayed, err := svc.Reserve(ctx, "user-1", "user@example.com", "event-1", items, testIdempotencyKey)
 	require.NoError(t, err, "a reservation one minute before the end must be allowed")
+	assert.False(t, replayed)
 	assert.True(t, res.ExpiresAt.After(endAt),
 		"the hold must not be clamped to the event end: %s vs %s",
 		res.ExpiresAt, endAt)

@@ -111,7 +111,7 @@ func (s *TokenService) VerifyAccessToken(tokenString string) (*domain.Claims, er
 	}, nil
 }
 
-// PublicKeyPEM returns the public key in PEM format for Kong configuration.
+// PublicKeyPEM returns the public key in PEM format.
 func (s *TokenService) PublicKeyPEM() (string, error) {
 	bytes, err := x509.MarshalPKIXPublicKey(s.publicKey)
 	if err != nil {

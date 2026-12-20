@@ -359,7 +359,6 @@ export default function DashboardPage() {
     }
   };
 
-  // Customer queries
   const bookingsQuery = useQuery({
     queryKey: ["bookings"],
     queryFn: () => api.get<Booking[]>("/api/bookings"),
@@ -435,7 +434,6 @@ export default function DashboardPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  // Admin query
   const adminEventsQuery = useQuery({
     queryKey: ["adminEvents", adminFilter],
     queryFn: () => adminApi.listAll(adminFilter, 50),
@@ -452,9 +450,6 @@ export default function DashboardPage() {
   const adminAllCountQuery = useQuery(adminCount(""));
   const adminPendingCountQuery = useQuery(adminCount("pending"));
   const adminPublishedCountQuery = useQuery(adminCount("published"));
-
-  // Refund and payout queues live on their own admin pages now
-  // (/dashboard/refunds, /dashboard/payouts).
 
   // Hooks must run unconditionally, so the derived list is built before the
   // early returns below.
@@ -569,11 +564,8 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        {/* ── ADMIN ── */}
         {isAdmin && (
           <>
-            {/* Headline counts. Each tile is fetched per status, so the numbers
-                stay true whichever filter is showing. */}
             <div className="grid gap-4 sm:grid-cols-3 mb-7 fade-up">
               <div className="card flex items-center gap-4 p-4">
                 <span className="icon-tile"><Shield className="w-5 h-5" /></span>
@@ -744,12 +736,8 @@ export default function DashboardPage() {
           </>
         )}
 
-        {/* ── EO ── */}
         {isEO && (
           <>
-            {/* Primary action + payout summary. The old three-tile grid gave a
-                stat, a link and a settings shortcut identical weight; this
-                promotes the one action and keeps the two figures quiet. */}
             <div id="dash-payouts" className="grid gap-4 lg:grid-cols-[1.35fr_1fr] mb-10 fade-up scroll-mt-24 items-stretch">
               {/* Create Event — the page's primary action, so it gets the solid
                   royal panel rather than the same white card as the metrics. */}
@@ -1070,7 +1058,6 @@ export default function DashboardPage() {
           </>
         )}
 
-        {/* ── CUSTOMER ── */}
         {isCustomer && (
           <>
             <div className="grid gap-4 sm:grid-cols-2 mb-10 fade-up">
@@ -1094,7 +1081,6 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* ── Tickets table ── */}
             <div className="flex items-center justify-between gap-4 mb-4">
               <p id="dash-tickets" className="font-[family-name:var(--font-display)] text-xl text-[#16224A] scroll-mt-24">
                 My Tickets
@@ -1207,7 +1193,6 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {/* ── Payments table ── */}
             <div className="flex items-center justify-between gap-4 mb-4 mt-12">
               <p id="dash-payments" className="font-[family-name:var(--font-display)] text-xl text-[#16224A] scroll-mt-24">
                 Payments
@@ -1257,7 +1242,6 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {/* ── Refunds table ── */}
             <div className="flex items-center justify-between gap-4 mb-4 mt-12">
               <p id="dash-refunds" className="font-[family-name:var(--font-display)] text-xl text-[#16224A] scroll-mt-24">
                 Refunds

@@ -23,7 +23,6 @@ import (
 	"github.com/unedtamps/ticketbus/pkg/dto"
 )
 
-// ── HTTP helpers ──
 
 func doJSON(
 	method, url string,
@@ -65,7 +64,6 @@ func pollFor(t *testing.T, timeout, interval time.Duration, fn func() bool, msg 
 	t.Fatalf("%s timed out after %v", msg, timeout)
 }
 
-// ── Identity ──
 
 // customer is a synthetic customer. The payment handler runs behind
 // sharedhttp.WithUserContext, which trusts the X-Authenticated-* headers the
@@ -91,7 +89,6 @@ func newCustomer() customer {
 	}
 }
 
-// ── Transaction seeding ──
 
 // seedTxn creates the transaction row the way the ticketing service does during
 // reserve, by calling the internal endpoint with X-Internal-Key. The payment
@@ -147,7 +144,6 @@ func newBookingID() string { return uuid.NewString() }
 
 func newEventID() string { return uuid.NewString() }
 
-// ── Webhooks ──
 
 // postCompletedWebhook simulates the gateway reporting a completed session. The
 // provider ref is read from the stored transaction so it always matches the
@@ -229,7 +225,6 @@ func postMockSession(t *testing.T, payURL, bookingID, status string) int {
 	return resp.StatusCode
 }
 
-// ── Upstream events ──
 
 // emitEventCancelled publishes event.cancelled the way the ticketing service
 // does through its outbox, so the payment consumer reacts without ticketing
@@ -244,7 +239,6 @@ func (env *TestEnv) emitEventCancelled(t *testing.T, eventID string) {
 	))
 }
 
-// ── Assertions ──
 
 func (env *TestEnv) txnStatusByBooking(t *testing.T, bookingID string) string {
 	t.Helper()

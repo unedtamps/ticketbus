@@ -42,13 +42,22 @@ func main() {
 	}
 
 	kafkaBrokers := strings.Split(cfg.KafkaBrokers, ",")
-	consumer := kafka.NewMailConsumer(kafkaBrokers, "mail-service", cfg.ConsumerConcurrency)
+	kafkaProducer := sharedkafka.NewProducer(kafkaBrokers)
+	consumerRetry := sharedkafka.NewRetryPolicy(
+		cfg.ConsumerMaxAttempts, cfg.ConsumerRetryBaseMs,
+		cfg.ConsumerRetryMaxMs, cfg.ConsumerRetryBudgetMs,
+	)
+	dlqPublisher := sharedkafka.NewDLQPublisher(kafkaProducer, cfg.ConsumerDLQTopic)
+	consumer := kafka.NewMailConsumer(
+		kafkaBrokers, "mail-service", cfg.ConsumerConcurrency, consumerRetry, dlqPublisher,
+	)
 	defer consumer.Close()
 
 	// ticket.issued and refund.completed are normally ensured by their
 	// producers, but the mail service must not die if it starts first.
 	if err := sharedkafka.EnsureTopics(kafkaBrokers, []string{
 		sdomain.TopicTicketIssued, sdomain.TopicRefundCompleted,
+		cfg.ConsumerDLQTopic,
 	}, 4, 3); err != nil {
 		logger.Error("failed to ensure kafka topics", "error", err)
 		os.Exit(1)

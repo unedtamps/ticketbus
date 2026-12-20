@@ -10,8 +10,7 @@ import (
 )
 
 // SeatCounter implements domain.SeatCounter using atomic PostgreSQL updates.
-// ticket_types.available_seat is the authoritative availability counter;
-// Redis is no longer involved in seat accounting.
+// ticket_types.available_seat is the authoritative availability counter.
 type SeatCounter struct {
 	db shareddb.DBTx
 }

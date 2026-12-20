@@ -129,6 +129,25 @@ services:
       timeout: 5s
       retries: 5
 
+  postgres-dlq:
+    image: postgres:16-alpine
+    container_name: ticketbus-postgres-dlq
+    ports:
+      - "5436:5432"
+    environment:
+      POSTGRES_USER: ticketbus
+      POSTGRES_PASSWORD: ticketbus
+      POSTGRES_DB: dlq_db
+    volumes:
+      - pg_dlq_data:/var/lib/postgresql/data
+    networks:
+      - ticketbus-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ticketbus -d dlq_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   traefik:
     image: traefik:v3.3
     container_name: ticketbus-traefik
@@ -177,6 +196,7 @@ volumes:
   pg_auth_data:
   pg_ticketing_data:
   pg_pay_data:
+  pg_dlq_data:
 
 networks:
   ticketbus-network:

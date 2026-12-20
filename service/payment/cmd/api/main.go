@@ -20,13 +20,12 @@ import (
 	"github.com/unedtamps/ticketbus/pkg/telemetry"
 	"github.com/unedtamps/ticketbus/service/payment/internal/application"
 	"github.com/unedtamps/ticketbus/service/payment/internal/config"
+	"github.com/unedtamps/ticketbus/service/payment/internal/disbursement"
 	"github.com/unedtamps/ticketbus/service/payment/internal/domain"
 	"github.com/unedtamps/ticketbus/service/payment/internal/handler"
 	paykafka "github.com/unedtamps/ticketbus/service/payment/internal/kafka"
-	payoutpkg "github.com/unedtamps/ticketbus/service/payment/internal/payout"
 	"github.com/unedtamps/ticketbus/service/payment/internal/postgres"
 	"github.com/unedtamps/ticketbus/service/payment/internal/processor"
-	refundpkg "github.com/unedtamps/ticketbus/service/payment/internal/refund"
 )
 
 func main() {
@@ -42,8 +41,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Before db.NewPool: the pgx tracer captures the global providers by
-	// reference and would stay a no-op if built first.
 	shutdownTelemetry, httpMetrics, err := telemetry.Init(context.Background(), telemetry.Config{
 		ServiceName:    "payment-service",
 		ServiceVersion: "dev",
@@ -79,15 +76,24 @@ func main() {
 	}
 
 	kafkaBrokers := strings.Split(cfg.KafkaBrokers, ",")
-	consumer := paykafka.NewPaymentConsumer(kafkaBrokers, "payment-service", cfg.ConsumerConcurrency)
+	kafkaProducer := sharedkafka.NewProducer(kafkaBrokers)
+	consumerRetry := sharedkafka.NewRetryPolicy(
+		cfg.ConsumerMaxAttempts, cfg.ConsumerRetryBaseMs,
+		cfg.ConsumerRetryMaxMs, cfg.ConsumerRetryBudgetMs,
+	)
+	dlqPublisher := sharedkafka.NewDLQPublisher(kafkaProducer, cfg.ConsumerDLQTopic)
+	consumer := paykafka.NewPaymentConsumer(
+		kafkaBrokers, "payment-service", cfg.ConsumerConcurrency, consumerRetry, dlqPublisher,
+	)
 	defer consumer.Close()
 
-	kafkaProducer := sharedkafka.NewProducer(kafkaBrokers)
 	if err := sharedkafka.EnsureTopics(kafkaBrokers, []string{
 		"event.cancelled",
 		"payment.completed", "payment.expired",
 		sdomain.TopicPayoutRequested, sdomain.TopicPayoutCompleted,
 		sdomain.TopicRefundCompleted,
+		sdomain.TopicRefundRequested,
+		cfg.ConsumerDLQTopic,
 	}, 4, 3); err != nil {
 		logger.Error("failed to ensure kafka topics", "error", err)
 		os.Exit(1)
@@ -110,19 +116,21 @@ func main() {
 		cfg.EnabledMethods(),
 	)
 
-	payoutDispatcher := payoutpkg.NewDispatcher(
-		pool, payoutRepo, payProcessor, logger, cfg.PayoutDispatchPollMs, cfg.PayoutReconcileSec,
-	)
-
-	refundDispatcher := refundpkg.NewDispatcher(
-		pool, refundRepo, payProcessor, logger, cfg.RefundSweepSec, cfg.PayoutReconcileSec,
+	runner := disbursement.NewRunner(
+		pool,
+		disbursement.NewPayoutLedger(payoutRepo),
+		disbursement.NewRefundLedger(refundRepo),
+		payProcessor,
+		logger,
+		cfg.PayoutDispatchPollMs,
+		cfg.RefundSweepSec,
+		cfg.PayoutReconcileSec,
 	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go outboxWorker.Run(ctx)
-	go payoutDispatcher.Run(ctx)
-	go refundDispatcher.Run(ctx)
+	go runner.Run(ctx)
 	_ = svc.StartConsumer(ctx)
 	svc.StartExpiryPoller(ctx, cfg.ExpiryPollSec)
 

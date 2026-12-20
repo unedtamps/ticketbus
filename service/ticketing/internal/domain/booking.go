@@ -13,6 +13,12 @@ type Booking struct {
 	// user, so ticket.issued can carry the delivery address to the mail
 	// service without a lookup against the auth service.
 	CustomerEmail string `json:"customer_email,omitempty"`
+	// IdempotencyKey scopes a reserve request to one customer intent. Nil for
+	// requests that did not send the header.
+	IdempotencyKey *string `json:"-"`
+	// RequestFingerprint hashes the event and item lines of the original
+	// request, so a key reuse with a different body is rejected.
+	RequestFingerprint string `json:"-"`
 	// Deprecated compatibility fields. The target schema derives totals from items
 	// and keeps payment state in the payment service.
 	TotalRupiah int           `json:"total_rupiah"`
@@ -40,7 +46,7 @@ type BookingItem struct {
 	TicketTypeName string `json:"ticket_type_name,omitempty"`
 }
 
-// Reservation is a temporary hold in Redis.
+// Reservation is the response shape for a pending booking.
 type Reservation struct {
 	BookingID   string        `json:"booking_id"`
 	UserID      string        `json:"user_id"`

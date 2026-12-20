@@ -20,12 +20,10 @@ import (
 // Kafka. Delivery is at-least-once; the payment service is idempotent per
 // booking_id, so a redelivered row returns the existing transaction.
 type Dispatcher struct {
-	db     shareddb.DBTx
-	client domain.PaymentClient
-	logger *slog.Logger
-	poll   time.Duration
-	// failBackoff is slept after a batch in which any delivery failed, so a
-	// down payment service is not hammered at poll-rate.
+	db          shareddb.DBTx
+	client      domain.PaymentClient
+	logger      *slog.Logger
+	poll        time.Duration
 	failBackoff time.Duration
 }
 
@@ -131,8 +129,6 @@ func (d *Dispatcher) processBatch(ctx context.Context) bool {
 func (d *Dispatcher) deliver(ctx context.Context, row initiateRow) error {
 	var req sdto.PaymentInitiateRequested
 	if err := json.Unmarshal(row.Payload, &req); err != nil {
-		// A malformed payload would poison the batch forever; keep retrying
-		// so it stays visible in logs.
 		return err
 	}
 	deliverCtx := ctx

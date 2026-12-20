@@ -16,7 +16,7 @@ const (
 	ContextKeyUserEmail contextKey = "user_email"
 )
 
-// WithUserContext injects user info from request headers (set by Kong) into the request context.
+// WithUserContext injects user info from request headers (set by Traefik forward-auth) into the request context.
 func WithUserContext(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

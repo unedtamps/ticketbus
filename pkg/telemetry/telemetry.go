@@ -70,16 +70,12 @@ func Init(ctx context.Context, cfg Config) (func(context.Context) error, *HTTPMe
 	provider := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter),
 		sdktrace.WithResource(res),
-		// Local development traces everything. A real deployment should switch
-		// to a ratio sampler, since always-on sampling is priced per span.
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.AlwaysSample())),
 	)
 	otel.SetTracerProvider(provider)
 
 	meterProvider, err := newMeterProvider(ctx, res)
 	if err != nil {
-		// Traces are already live; keep them and report the metrics failure
-		// rather than taking the process down over the second signal.
 		otel.Handle(err)
 		return provider.Shutdown, nil, nil
 	}

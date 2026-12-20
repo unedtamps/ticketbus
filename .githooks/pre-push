@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# pre-push — run the matching act tier before pushing.
-#
-# Feature branches: unit job only (fast).
-# master or v* tags: the full Test workflow (unit + integration + e2e), because
-# those pushes can trigger the deploy workflow.
-#
-# Bypass for one push:   ACT_PREPUSH=off git push
-# Force the full suite:  ACT_PREPUSH=full git push
-# Emergency bypass:      git push --no-verify
-#
-# Install with `make hooks-install`; Git reads it through core.hooksPath.
 
 set -euo pipefail
 

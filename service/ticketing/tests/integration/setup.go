@@ -10,15 +10,7 @@
 // domain.PaymentClient driven by the outbox REST dispatcher; and upstream
 // payment events are published straight to Kafka, standing in for the payment
 // service.
-//
-// Running the suite:
-//
-//	go test -tags=integration ./service/ticketing/tests/integration/
-//
-// Per-area filtering — test names follow Test<Area>_<Scenario>[_<Variant>]
-// with areas: Event, Booking, Concurrency:
-//
-//	go test -tags=integration -run 'TestEvent|TestBooking' ./service/ticketing/tests/integration/
+
 package integration
 
 import (
@@ -36,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	sdomain "github.com/unedtamps/ticketbus/pkg/dto"
+	sharedkafka "github.com/unedtamps/ticketbus/pkg/kafka"
 	"github.com/unedtamps/ticketbus/pkg/log"
 	"github.com/unedtamps/ticketbus/pkg/outbox"
 	"github.com/unedtamps/ticketbus/pkg/s3"
@@ -92,7 +85,11 @@ func startContainers() *TestEnv {
 	bookingRepo := eventpostgres.NewBookingRepo(infra.Pool)
 	eventStatusRepo := eventpostgres.NewEventStatusRepo(infra.Pool)
 	ticketingOutbox := outbox.NewStore(infra.Pool)
-	consumer := eventkafka.NewTicketingConsumer(infra.Brokers, consumerGroup, 1)
+	consumer := eventkafka.NewTicketingConsumer(
+		infra.Brokers, consumerGroup, 1,
+		sharedkafka.NewRetryPolicy(3, 10, 50, 500),
+		sharedkafka.NewDLQPublisher(infra.Producer, "ticketing.dlq-test"),
+	)
 
 	// The payment service is not running: the reserve path writes a
 	// payment.initiate outbox row, and the REST dispatcher hands it to this
@@ -131,7 +128,7 @@ func startContainers() *TestEnv {
 	// Kafka-bound outbox rows only; payment.initiate goes through the REST
 	// dispatcher, which is wired to the fake payment client here.
 	go outbox.NewWorker(infra.Pool, infra.Producer, logger, 1, 200,
-		[]string{"event.cancelled", "ticket.issued", "payout.requested"}).Run(ctxBg)
+		[]string{"event.cancelled", "ticket.issued", "payout.requested", sdomain.TopicRefundRequested}).Run(ctxBg)
 	go payment.NewDispatcher(infra.Pool, fakePay, logger, 100).Run(ctxBg)
 	consumer.OnPayoutCompleted(ctxBg, func(ctx context.Context, evt sdomain.PayoutCompleted) error {
 		return eventSvc.HandlePayoutCompleted(ctx, evt)

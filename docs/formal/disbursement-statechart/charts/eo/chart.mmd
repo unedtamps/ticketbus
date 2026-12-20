@@ -1,0 +1,47 @@
+---
+title: "Organizer payout: one transaction, one payment"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Ended
+    lg1: Requested
+    lg2: Gateway
+    lg3: Paid
+    lg4: Failed
+  }
+  class lg0 blue
+  class lg1 yellow
+  class lg2 orange
+  class lg3 teal
+  class lg4 pink
+  s0: Event ended
+  s1: Payout requested
+  s2: At gateway
+  s3: Payout failed
+  s4: Paid out
+  s5: Retry requested
+  s6: Top-up requested
+  s7: Payout failed after retry
+  s8: No more to pay
+  [*] --> s0
+  s0 --> s1: the organizer requests the payout
+  s1 --> s2: payment sends the payout
+  s1 --> s3: there are no earnings to pay
+  s2 --> s3: the gateway rejects the payout
+  s2 --> s4: the gateway pays the organizer
+  s3 --> s5: the organizer retries after failure
+  s4 --> s6: the organizer requests a top-up
+  s5 --> s2: payment sends the retry
+  s2 --> s7: the gateway rejects the retry
+  s6 --> s2: payment sends the top-up
+  s6 --> s8: there is nothing left to pay
+  s2 --> s8: the gateway rejects the top-up
+  class s0 blue
+  class s1 yellow
+  class s2 orange
+  class s3 pink
+  class s4 teal
+  class s5 yellow
+  class s6 yellow
+  class s7 pink
+  class s8 pink

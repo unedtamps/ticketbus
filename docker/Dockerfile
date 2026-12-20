@@ -1,4 +1,3 @@
-# Build stage
 FROM golang:1.26-alpine AS builder
 
 WORKDIR /app
@@ -13,7 +12,6 @@ COPY . .
 ARG SERVICE
 RUN CGO_ENABLED=0 GOOS=linux go build -o /app/server ./service/${SERVICE}/cmd/api
 
-# Runtime stage
 FROM alpine:latest
 
 WORKDIR /app

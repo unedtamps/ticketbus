@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/unedtamps/ticketbus/service/payment/internal/disbursement"
 	"github.com/unedtamps/ticketbus/service/payment/internal/domain"
 )
 
@@ -17,6 +18,7 @@ type PaymentService struct {
 	payoutRepo      domain.PayoutRepository
 	processor       domain.PaymentProcessor
 	consumer        domain.EventConsumer
+	disbursements   *disbursement.Resolver
 	logger          *slog.Logger
 	provider        string
 	allowedChannels []string
@@ -35,12 +37,16 @@ func NewPaymentService(
 	allowedChannels []string,
 ) *PaymentService {
 	return &PaymentService{
-		txnRepo:         txnRepo,
-		refundRepo:      refundRepo,
-		destRepo:        destRepo,
-		payoutRepo:      payoutRepo,
-		processor:       processor,
-		consumer:        consumer,
+		txnRepo:    txnRepo,
+		refundRepo: refundRepo,
+		destRepo:   destRepo,
+		payoutRepo: payoutRepo,
+		processor:  processor,
+		consumer:   consumer,
+		disbursements: disbursement.NewResolver(
+			disbursement.NewPayoutLedger(payoutRepo),
+			disbursement.NewRefundLedger(refundRepo),
+		),
 		logger:          logger,
 		provider:        provider,
 		allowedChannels: allowedChannels,
@@ -107,16 +113,55 @@ func (s *PaymentService) ListMyRefunds(
 	return s.refundRepo.ListByCustomer(ctx, userID, limit, offset)
 }
 
-// RetryRefund puts a failed (or stuck processing) refund back in the pending
-// queue and bumps its attempt, so the executor's next sweep pays it out again
-// under a fresh gateway idempotency key.
+// RetryRefund puts a failed refund back in the pending queue. A refund that
+// is still processing is first checked against the gateway: if the original
+// payout already succeeded, it is settled instead of paid twice; if it is
+// still in flight, the retry is rejected.
 func (s *PaymentService) RetryRefund(ctx context.Context, refundID string) error {
+	refund, err := s.refundRepo.FindByID(ctx, refundID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNoRows) {
+			return domain.ErrInvalidInput
+		}
+		return err
+	}
+
+	switch refund.Status {
+	case domain.RefundFailed:
+		return s.resetRefund(ctx, refundID)
+
+	case domain.RefundProcessing:
+		if refund.ProviderRef == "" {
+			// The payout may have reached the gateway without the provider ref
+			// being stored. A retry could double-pay; require manual review.
+			return domain.ErrRefundInFlight
+		}
+		result, err := s.processor.GetPayout(ctx, refund.ProviderRef)
+		if err != nil {
+			return err
+		}
+		status, reason, terminal := domain.RefundOutcome(result.Status, result.FailureCode)
+		if !terminal {
+			return domain.ErrRefundInFlight
+		}
+		if status == domain.RefundSucceeded {
+			return s.refundRepo.Complete(ctx, refund.ID, status,
+				firstNonEmpty(result.ProviderRef, refund.ProviderRef), reason)
+		}
+		return s.resetRefund(ctx, refundID)
+
+	default:
+		return fmt.Errorf("%w: refund is not retryable in status %s", domain.ErrInvalidInput, refund.Status)
+	}
+}
+
+func (s *PaymentService) resetRefund(ctx context.Context, refundID string) error {
 	applied, err := s.refundRepo.ResetForRetry(ctx, refundID)
 	if err != nil {
 		return err
 	}
 	if !applied {
-		return domain.ErrInvalidInput
+		return fmt.Errorf("%w: refund is not retryable", domain.ErrInvalidInput)
 	}
 	return nil
 }

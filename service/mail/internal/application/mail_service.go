@@ -61,8 +61,6 @@ func (s *MailService) StartConsumer(ctx context.Context) {
 // onTicketIssued renders and delivers one e-ticket email per ticket item.
 func (s *MailService) onTicketIssued(ctx context.Context, event sdomain.TicketIssued) error {
 	if event.Email == "" {
-		// Bookings created before the email snapshot existed carry no address;
-		// there is nowhere to deliver to, and the offset must move on.
 		s.logger.Warn("ticket issued without email, skipping",
 			"booking_id", event.BookingID, "ticket_id", event.TicketID)
 		return nil

@@ -47,8 +47,6 @@ func newPaymentServiceDefaults(
 	return newPaymentService(t, txnRepo, mocks.NewMockRefundRepository(t), processor, consumer)
 }
 
-// ── InitiateTxnForBooking (internal) ──────────────────────────────────────────────────────
-
 func TestInitiateTxnForBooking_Success(t *testing.T) {
 	txnRepo := mocks.NewMockTransactionRepository(t)
 	svc := newPaymentServiceDefaults(t, txnRepo, mocks.NewMockPaymentProcessor(t),
@@ -88,8 +86,6 @@ func TestInitiateTxnForBooking_Idempotent(t *testing.T) {
 	assert.False(t, created, "duplicate booking must report created=false (idempotent success)")
 	assert.Equal(t, "txn-1", txn.ID)
 }
-
-// ── ProcessPayment ──────────────────────────────────────────────────────────
 
 func TestProcessPayment_Success(t *testing.T) {
 	txnRepo := mocks.NewMockTransactionRepository(t)
@@ -260,8 +256,6 @@ func TestProcessPayment_WrongOwner(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrTransactionNotFound)
 }
 
-// ── GetPaymentStatus ─────────────────────────────────────────────────────────
-
 func TestGetPaymentStatus_Success(t *testing.T) {
 	txnRepo := mocks.NewMockTransactionRepository(t)
 	svc := newPaymentServiceDefaults(t, txnRepo, mocks.NewMockPaymentProcessor(t),
@@ -289,8 +283,6 @@ func TestGetPaymentStatus_NotFound(t *testing.T) {
 	_, err := svc.GetPaymentStatus(ctx, "11111111-1111-4111-8111-111111111111")
 	assert.ErrorIs(t, err, domain.ErrTransactionNotFound)
 }
-
-// ── HandleSessionWebhook ─────────────────────────────────────────────────────
 
 // webhookPayload builds a session webhook body. referenceID must be a UUID —
 // the handler acknowledges non-UUID references before querying, mirroring how
@@ -364,7 +356,6 @@ func TestHandleSessionWebhook_CompletedAfterExpired_Refund(t *testing.T) {
 	refundRepo.EXPECT().Create(ctx, mock.MatchedBy(func(r *domain.RefundRequest) bool {
 		return r.Reason == "late_payment" && r.IdempotencyKey == "late-payment:txn-1"
 	})).Return(nil)
-	txnRepo.EXPECT().UpdateRefundStatus(ctx, "txn-1", "pending").Return(nil)
 
 	err := svc.HandleSessionWebhook(ctx, webhookPayload("payment_session.completed", "11111111-1111-4111-8111-111111111111", "ps-1", "COMPLETED"))
 	require.NoError(t, err)
@@ -509,8 +500,6 @@ func TestHandleSessionWebhook_MissingReference(t *testing.T) {
 	require.Error(t, err)
 }
 
-// ── ProcessExpired ───────────────────────────────────────────────────────────
-
 // TestProcessExpired_LostWebhookCancelsSession covers the safety net for a
 // pending transaction whose gateway expiry webhook never arrived: the sweeper
 // cancels the orphaned session and expires the row.
@@ -561,8 +550,6 @@ func TestProcessExpired_NeverInitiated_SkipsGateway(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// ── HandleEventCancelled ─────────────────────────────────────────────────────
-
 func TestHandleEventCancelled_RefundsCompletedLeavesPending(t *testing.T) {
 	txnRepo := mocks.NewMockTransactionRepository(t)
 	refundRepo := mocks.NewMockRefundRepository(t)
@@ -585,7 +572,6 @@ func TestHandleEventCancelled_RefundsCompletedLeavesPending(t *testing.T) {
 	refundRepo.EXPECT().Create(ctx, mock.MatchedBy(func(r *domain.RefundRequest) bool {
 		return r.Reason == "event_cancelled" && r.IdempotencyKey == "event-cancelled:txn-completed"
 	})).Return(nil)
-	txnRepo.EXPECT().UpdateRefundStatus(ctx, "txn-completed", "pending").Return(nil)
 	// Pending transactions are intentionally untouched.
 	processor.EXPECT().CancelSession(mock.Anything, mock.Anything).Maybe().Return(nil)
 	txnRepo.EXPECT().TransitionIfActive(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Maybe().Return(false, nil)

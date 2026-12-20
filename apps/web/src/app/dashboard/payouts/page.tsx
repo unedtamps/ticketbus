@@ -35,8 +35,6 @@ export default function AdminPayoutsPage() {
 
   if (!hydrated) return null;
   if (!user) return null;
-  // A customer or organizer reaching an admin URL sees the dashboard instead
-  // of a blank page: the guard is a redirect, not a silent null.
   if (!isAdmin) {
     return (
       <div className="max-w-2xl mx-auto py-20 text-center">
@@ -115,14 +113,6 @@ export default function AdminPayoutsPage() {
             </div>
 
             {payouts.map((p) => {
-              // A retry only makes sense for a failed attempt that still has
-              // money to send. Zero collectable is the no_earnings case — the
-              // gateway was never called, and another attempt would fail the
-              // same way.
-              //
-              // Written as "not a positive number" on purpose: an older backend
-              // that omits the field yields undefined, and `undefined <= 0` is
-              // false — which would wrongly enable Retry. This fails closed.
               const nothingToPay = !(p.collectable_rupiah > 0);
               const canRetry = p.status === "failed" && !nothingToPay;
               return (

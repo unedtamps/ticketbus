@@ -174,6 +174,52 @@ func (_c *MockEventConsumer_OnPayoutRequested_Call) RunAndReturn(run func(ctx co
 	return _c
 }
 
+// OnRefundRequested provides a mock function for the type MockEventConsumer
+func (_mock *MockEventConsumer) OnRefundRequested(ctx context.Context, fn func(ctx context.Context, evt dto.RefundRequested) error) {
+	_mock.Called(ctx, fn)
+	return
+}
+
+// MockEventConsumer_OnRefundRequested_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OnRefundRequested'
+type MockEventConsumer_OnRefundRequested_Call struct {
+	*mock.Call
+}
+
+// OnRefundRequested is a helper method to define mock.On call
+//   - ctx context.Context
+//   - fn func(ctx context.Context, evt dto.RefundRequested) error
+func (_e *MockEventConsumer_Expecter) OnRefundRequested(ctx any, fn any) *MockEventConsumer_OnRefundRequested_Call {
+	return &MockEventConsumer_OnRefundRequested_Call{Call: _e.mock.On("OnRefundRequested", ctx, fn)}
+}
+
+func (_c *MockEventConsumer_OnRefundRequested_Call) Run(run func(ctx context.Context, fn func(ctx context.Context, evt dto.RefundRequested) error)) *MockEventConsumer_OnRefundRequested_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 func(ctx context.Context, evt dto.RefundRequested) error
+		if args[1] != nil {
+			arg1 = args[1].(func(ctx context.Context, evt dto.RefundRequested) error)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventConsumer_OnRefundRequested_Call) Return() *MockEventConsumer_OnRefundRequested_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockEventConsumer_OnRefundRequested_Call) RunAndReturn(run func(ctx context.Context, fn func(ctx context.Context, evt dto.RefundRequested) error)) *MockEventConsumer_OnRefundRequested_Call {
+	_c.Run(run)
+	return _c
+}
+
 // Start provides a mock function for the type MockEventConsumer
 func (_mock *MockEventConsumer) Start(ctx context.Context) error {
 	ret := _mock.Called(ctx)

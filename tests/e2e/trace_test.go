@@ -296,7 +296,7 @@ func TestE2E_Trace_KafkaHopStaysInOneTrace(t *testing.T) {
 	env.deliverWebhook(t, "payment_session.completed", bookingID, sessionID)
 	env.waitBookingStatus(t, cust, bookingID, "confirmed", settleTimeout)
 
-	spans := findTraceSince(t, "POST /api/payments/webhook", since)
+	spans := findTraceSince(t, "POST /api/payments/webhook", since, "payment-service", "ticketing-service")
 
 	if !hasService(spans, "payment-service") || !hasService(spans, "ticketing-service") {
 		t.Fatalf("webhook trace should span both services: %s", describe(spans))

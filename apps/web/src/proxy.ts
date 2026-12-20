@@ -9,12 +9,10 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get("access_token")?.value;
 
-  // Public event detail pages — allow through
   if (publicEventPattern.test(pathname)) {
     return NextResponse.next();
   }
 
-  // Auth pages — redirect to dashboard if already logged in
   if (authRoutes.includes(pathname)) {
     if (token) {
       return NextResponse.redirect(new URL("/dashboard", request.url));
@@ -22,7 +20,6 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Protected routes — redirect to login if no token
   if (protectedRoutes.some(r => pathname === r || pathname.startsWith(r + "/"))) {
     if (!token) {
       const loginUrl = new URL("/login", request.url);

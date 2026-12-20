@@ -43,9 +43,10 @@ docker compose -f docker/docker-compose.e2e.yml build
 
 The stack publishes fixed host ports: gateway `:8100`, auth `:18081`,
 ticketing `:18082`, payment `:18083`, mail `:18084`, maildev `:11080`, Tempo
-`:13200`. It can run alongside `make dev` (which uses `:8000` and different
-database ports), but two copies of the e2e stack cannot share these ports.
-There is no per-run data directory: `down -v` discards the volumes.
+`:13200`, fake-xendit `:18090`. It can run alongside `make dev` (which uses
+`:8000` and different database ports), but two copies of the e2e stack cannot
+share these ports. There is no per-run data directory: `down -v` discards the
+volumes.
 
 Ready means all containers healthy and the gateway answering:
 
@@ -94,7 +95,7 @@ BOOKING=$($S reserve 2 "$OUT" | tail -1)
 # 3. Read the booking and the live counter.
 $S status "$OUT"
 
-# 4. Pay with the mock provider and wait for confirmation.
+# 4. Pay through fake-xendit and wait for confirmation.
 $S settle "$BOOKING" "$OUT"
 
 # 5. Retry the same intent with the same key; this replays the hold.
@@ -141,9 +142,9 @@ The fixture and journeys produce:
 - `health.json`, `admin-login.json`, `fixture.txt`, `env.sh`.
 - `event-before.json`, `reserve.json`, `bookings-list.json`,
   `event-after.json`.
-- `pay-start.json`, `mock-success.json`, `booking-settled.json`,
+- `pay-start.json`, `session-complete.json`, `booking-settled.json`,
   `payment-status.json`.
-- `mock-expired.json`, `booking-expired.json` for the expiry path.
+- `session-expired.json`, `booking-expired.json` for the expiry path.
 
 Proof standards:
 
@@ -167,9 +168,9 @@ expired hold restored its seat.
 
 Last proven end to end: 2026-11-15, working tree after removing the legacy
 no-key path, run `run-no-legacy-proof` (keyed reserve, `idempotent` replay
-`201`→`200` with the same booking, missing key `400`, confirm). Re-prove after
-changing the reserve transaction, the seat counter, the payment handoff, or the
-gateway routes.
+`201`→`200` with the same booking, missing key `400`, confirm). The session
+outcome is now driven through fake-xendit; re-prove after changing the reserve
+transaction, the seat counter, the payment handoff, or the gateway routes.
 
 ## Cleanup
 
@@ -199,9 +200,10 @@ instead.
 - **The pay-start response says `status: "initiated"` even though the row is
   `pending`.** The payment page refetches. Do not assert on the POST response
   status.
-- **Mock gateway routes are direct-only.** Success/expiry simulation uses
-  `http://localhost:18083/api/payments/booking/mock/...`, which Traefik blocks
-  externally. That is the intended test boundary.
+- **Session outcomes are driven through fake-xendit.** Success and expiry use
+  `http://localhost:18090/__test/sessions/{booking}/{complete,expire}`;
+  fake-xendit then delivers the matching webhook through Traefik. That direct
+  control API is the intended test boundary.
 - **The hold is 60 minutes in e2e, not 30.** `RESERVATION_TTL=3600` in the e2e
   compose file; the event page copy still says 30 minutes.
 - **Reservations cannot be cancelled.** `DELETE /api/bookings/reserve/{id}`
@@ -224,8 +226,8 @@ reserve [qty] [dir]    reserve seats and print the booking id
 retry [qty] [dir]      repeat without a key (now rejected with 400)
 idempotent [qty] [dir] repeat with the same Idempotency-Key and replay the hold
 status [dir]           list this customer's bookings and VIP availability
-settle <booking> [dir] start the mock payment and wait for confirmation
-expire <booking> [dir] start the mock payment, expire it, wait for seat release
+settle <booking> [dir] start the payment and complete the session in fake-xendit
+expire <booking> [dir] start the payment, expire the session, wait for seat release
 down                   tear down only a stack this workspace started
 ```
 

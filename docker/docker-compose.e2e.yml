@@ -242,6 +242,34 @@ services:
       start_period: 5s
     networks: [e2e-net]
 
+  fake-xendit:
+    # Controllable stand-in for the Xendit Payment Sessions (v1) and Payouts (v2)
+    # APIs. The payment service talks to it exactly as it talks to Xendit, and
+    # the tests drive money movement through its /__test control API.
+    build:
+      context: ..
+      dockerfile: docker/fake-xendit.Dockerfile
+    image: ticketbus/e2e-fake-xendit
+    container_name: e2e-fake-xendit
+    ports:
+      - "18090:8090"
+    environment:
+      PORT: "8090"
+      XENDIT_API_KEY: e2e-xendit-key
+      # The fake gateway calls back through Traefik, so the webhook path is the
+      # same one production uses rather than a service-to-service shortcut.
+      WEBHOOK_SESSION_URL: http://traefik:8000/api/payments/webhook
+      WEBHOOK_PAYOUT_URL: http://traefik:8000/api/payments/webhook/payout
+      WEBHOOK_CALLBACK_TOKEN: e2e-callback-token
+      CHECKOUT_BASE_URL: http://fake-xendit:8090/checkout
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8090/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+    networks: [e2e-net]
+
   payment:
     build:
       <<: *service-build
@@ -261,8 +289,11 @@ services:
       CONSUMER_CONCURRENCY: "1"
       OUTBOX_CONCURRENCY: "1"
       OUTBOX_POLL_MS: "200"
-      PROVIDER: mock
-      XENDIT_BASE_URL: https://api.xendit.co
+      PROVIDER: xendit
+      XENDIT_API_KEY: e2e-xendit-key
+      XENDIT_BASE_URL: http://fake-xendit:8090/v1
+      XENDIT_PAYOUT_BASE_URL: http://fake-xendit:8090
+      XENDIT_PAYOUT_PATH: /v2/payouts
       WEBHOOK_CALLBACK_TOKEN: e2e-callback-token
       INTERNAL_API_KEY: e2e-internal-key
       EXPIRY_POLL_SEC: "1"
@@ -271,6 +302,8 @@ services:
       migrate-payment:
         condition: service_completed_successfully
       kafka:
+        condition: service_healthy
+      fake-xendit:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8083/api/payments/health"]

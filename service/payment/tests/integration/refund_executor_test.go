@@ -59,8 +59,9 @@ func TestRefundExecutor_SettlesAndMirrorsLedger(t *testing.T) {
 	assert.Equal(t, "pending", env.refundStatus(t, txnID),
 		"a refund with no destination must stay pending")
 
-	// Registering the destination unblocks the executor. The mock processor
-	// settles refund payouts synchronously, so one sweep is enough.
+	// Registering the destination unblocks the executor. fake-xendit settles
+	// refund payouts immediately (they start out SUCCEEDED), so one sweep is
+	// enough.
 	env.registerRefundAccount(t, c, "BCA", "1234567890", "Cust QA")
 
 	pollFor(t, 60*time.Second, 500*time.Millisecond, func() bool {
@@ -201,16 +202,19 @@ func TestRefundWebhook_ReversedIsFailed(t *testing.T) {
 		return env.pendingRefundCount(t, txnID, "event_cancelled") == 1
 	}, "refund request created")
 
-	// The mock settles payouts synchronously, so the refund reaches succeeded
-	// without a webhook. Drive the reversed case directly against a processing
-	// row instead: reset it, then deliver the callback.
+	// fake-xendit settles refund payouts immediately, so the refund reaches
+	// succeeded without a webhook. Drive the reversed case directly against a
+	// processing row instead: reset it, then deliver the callback.
 	env.registerRefundAccount(t, c, "BCA", "1234567890", "Cust QA")
 	pollFor(t, 60*time.Second, 500*time.Millisecond, func() bool {
 		return env.refundRequestStatus(t, txnID) == "succeeded"
 	}, "refund settles first")
 
-	// Rewind to processing with a payout reference so the webhook has a target.
-	providerRef := "dis-mock-" + env.refundIDByTxn(t, txnID)
+	// Rewind to processing with the payout reference fake-xendit issued so the
+	// webhook has a target.
+	providerRef := env.refundProviderRef(t, txnID)
+	require.True(t, strings.HasPrefix(providerRef, "disb-"),
+		"refund provider_ref = %q, want a fake-xendit payout id", providerRef)
 	require.NoError(t, func() error {
 		_, err := env.payPool.Exec(context.Background(), `
 			UPDATE refund_requests
@@ -238,6 +242,17 @@ func (env *TestEnv) refundIDByTxn(t *testing.T, txnID string) string {
 	require.NoError(t, env.payPool.QueryRow(context.Background(),
 		`SELECT id FROM refund_requests WHERE transaction_id = $1`, txnID).Scan(&id))
 	return id
+}
+
+// refundProviderRef reads the gateway payout reference recorded for a
+// transaction's refund, i.e. the payout id fake-xendit issued.
+func (env *TestEnv) refundProviderRef(t *testing.T, txnID string) string {
+	t.Helper()
+	var ref string
+	require.NoError(t, env.payPool.QueryRow(context.Background(),
+		`SELECT COALESCE(provider_ref, '') FROM refund_requests WHERE transaction_id = $1`,
+		txnID).Scan(&ref))
+	return ref
 }
 
 // refundFailureReason reads the customer-facing failure reason.

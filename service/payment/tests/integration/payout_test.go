@@ -3,12 +3,12 @@
 package integration
 
 // payout_test.go — payment-side payout consumption, aggregation, idempotency,
-// failure and retry. The gateway is the in-process MockProcessor, so the
-// dispatch loop and outbox are exercised for real.
+// failure and retry. The gateway is pkg/fakexendit over httptest, so the
+// dispatch loop, the real Xendit processor, and the outbox are exercised for
+// real.
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -22,7 +22,7 @@ import (
 )
 
 // completeTransaction seeds a transaction for eventID and drives it to
-// completed through the mock gateway.
+// completed through the fake gateway.
 func (env *TestEnv) completeTransaction(t *testing.T, c customer, eventID string, amount int) string {
 	t.Helper()
 	bookingID := newBookingID()
@@ -133,7 +133,7 @@ func TestPayout_Consumer_PaysOutEligibleTransactions(t *testing.T) {
 
 	env.emitPayoutRequested(t, eventID, 1)
 
-	// The mock gateway accepts the disbursement as PENDING (like Xendit's
+	// The fake gateway accepts the disbursement as ACCEPTED (like Xendit's
 	// async rails); the confirmation webhook finalizes the ledger.
 	p := env.waitPayoutDispatched(t, eventID)
 	code, body := env.postPayoutWebhook(t, map[string]interface{}{
@@ -144,7 +144,7 @@ func TestPayout_Consumer_PaysOutEligibleTransactions(t *testing.T) {
 
 	p = env.waitPayoutStatus(t, eventID, "paid_out", 30*time.Second)
 	assert.EqualValues(t, 15000, p.amount)
-	assert.True(t, strings.HasPrefix(p.providerRef, "dis-mock-"), "provider_ref = %q", p.providerRef)
+	assert.True(t, strings.HasPrefix(p.providerRef, "disb-"), "provider_ref = %q", p.providerRef)
 	assert.Equal(t, 1, p.attempt)
 
 	assert.Equal(t, "paid_out", env.txnPayoutStatus(t, first))
@@ -159,7 +159,7 @@ func TestPayout_Consumer_DuplicateDelivery_SinglePayout(t *testing.T) {
 	eventID := newEventID()
 	env.completeTransaction(t, c, eventID, 10000)
 
-	before := env.mock.PayoutCalls()
+	before := env.xendit.PayoutCalls()
 	env.emitPayoutRequested(t, eventID, 1)
 	env.emitPayoutRequested(t, eventID, 1)
 
@@ -172,7 +172,7 @@ func TestPayout_Consumer_DuplicateDelivery_SinglePayout(t *testing.T) {
 
 	p = env.waitPayoutStatus(t, eventID, "paid_out", 30*time.Second)
 	assert.EqualValues(t, 10000, p.amount)
-	assert.Equal(t, 1, env.mock.PayoutCalls()-before, "duplicate delivery must not call the gateway twice")
+	assert.Equal(t, 1, env.xendit.PayoutCalls()-before, "duplicate delivery must not call the gateway twice")
 
 	var rows int
 	require.NoError(t, env.payPool.QueryRow(context.Background(),
@@ -186,8 +186,10 @@ func TestPayout_Consumer_FailureThenRetry(t *testing.T) {
 	eventID := newEventID()
 	bookingID := env.completeTransaction(t, c, eventID, 10000)
 
-	env.mock.SetPayoutError(&domain.PermanentProcessorError{Err: errors.New("invalid account")})
-	defer env.mock.SetPayoutError(nil)
+	// The gateway rejects the bank account with HTTP 400, which the Xendit
+	// processor classifies as a permanent rejection.
+	env.xendit.SetPayoutError(http.StatusBadRequest, "INVALID_ACCOUNT", "invalid account")
+	defer env.xendit.SetPayoutError(0, "", "")
 
 	env.emitPayoutRequested(t, eventID, 1)
 
@@ -197,9 +199,9 @@ func TestPayout_Consumer_FailureThenRetry(t *testing.T) {
 		"the raw gateway error must not leak to the organizer")
 	assert.Equal(t, "failed", env.txnPayoutStatus(t, bookingID))
 
-	// Fix the account (the mock) and retry with a new attempt: the failed
-	// transaction is included again.
-	env.mock.SetPayoutError(nil)
+	// Fix the account (the fake gateway) and retry with a new attempt: the
+	// failed transaction is included again.
+	env.xendit.SetPayoutError(0, "", "")
 	env.emitPayoutRequested(t, eventID, 2)
 
 	paid := env.waitPayoutDispatched(t, eventID)
@@ -279,7 +281,7 @@ func TestPayout_AsyncConfirmation_Webhook(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, "webhook: %s", body)
 
 	paid := env.waitPayoutStatus(t, eventID, "paid_out", 30*time.Second)
-	assert.True(t, strings.HasPrefix(paid.providerRef, "dis-mock-"))
+	assert.True(t, strings.HasPrefix(paid.providerRef, "disb-"))
 	assert.Equal(t, "paid_out", env.txnPayoutStatus(t, bookingID))
 
 	// Redelivery after the ledger is final: acknowledged, nothing changes.
@@ -300,15 +302,16 @@ func TestPayout_AsyncConfirmation_ReconciliationPoll(t *testing.T) {
 	env.completeTransaction(t, c, eventID, 10000)
 
 	env.emitPayoutRequested(t, eventID, 1)
-	env.waitPayoutDispatched(t, eventID)
+	p := env.waitPayoutDispatched(t, eventID)
 
-	// The gateway finishes the transfer; no webhook is sent. The flip is
-	// reverted so later tests see the default async behaviour again.
-	env.mock.SetPayoutStatus(domain.GatewayPayoutSucceeded)
-	defer env.mock.SetPayoutStatus(domain.GatewayPayoutPending)
+	// The gateway finishes the transfer; no webhook is sent. Only this payout
+	// is flipped, so the shared fake gateway is left untouched for other tests.
+	require.True(t, env.xendit.SetPayoutStatus(
+		p.providerRef, domain.GatewayPayoutSucceeded, ""),
+		"fake gateway has no payout %q", p.providerRef)
 
 	paid := env.waitPayoutStatus(t, eventID, "paid_out", 30*time.Second)
-	assert.True(t, strings.HasPrefix(paid.providerRef, "dis-mock-"))
+	assert.True(t, strings.HasPrefix(paid.providerRef, "disb-"))
 }
 
 // A failed async confirmation records an organizer-facing reason; the raw
@@ -361,7 +364,7 @@ func TestPayout_Webhook_IgnoredDeliveries(t *testing.T) {
 	// Unknown provider reference: acknowledged, no ledger row touched.
 	code, _ = env.postPayoutWebhook(t, map[string]interface{}{
 		"event": "payout.succeeded",
-		"data":  map[string]string{"id": "dis-mock-never-created", "status": "SUCCEEDED"},
+		"data":  map[string]string{"id": "disb-never-created", "status": "SUCCEEDED"},
 	}, webhookToken)
 	assert.Equal(t, http.StatusOK, code)
 
@@ -380,5 +383,5 @@ func TestPayout_Webhook_IgnoredDeliveries(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code)
 
 	paid := env.waitPayoutStatus(t, eventID, "paid_out", 30*time.Second)
-	assert.True(t, strings.HasPrefix(paid.providerRef, "dis-mock-"))
+	assert.True(t, strings.HasPrefix(paid.providerRef, "disb-"))
 }

@@ -265,36 +265,3 @@ func (s *PaymentService) HandlePayoutWebhook(
 	)
 	return nil
 }
-
-// MockPayoutWebhookConfirmation resolves the event's latest payout attempt and
-// feeds HandlePayoutWebhook a synthetic gateway callback. It backs the dev-only
-// mock endpoint and mirrors MockSessionWebhook: the caller cannot know the
-// gateway reference upfront (the dispatcher records it after delivery), so the
-// service resolves it. An attempt that is not dispatched yet surfaces
-// domain.ErrPayoutNotDispatched so callers poll until it lands.
-func (s *PaymentService) MockPayoutWebhookConfirmation(
-	ctx context.Context,
-	eventID, outcome string,
-) error {
-	payout, err := s.payoutRepo.FindLatestByEvent(ctx, eventID)
-	if err != nil {
-		return err
-	}
-	if payout.ProviderRef == "" {
-		return domain.ErrPayoutNotDispatched
-	}
-
-	event, gatewayStatus, failureCode := "payout.succeeded", domain.GatewayPayoutCompleted, ""
-	if outcome == "failed" {
-		event, gatewayStatus, failureCode = "payout.failed", domain.GatewayPayoutFailed, "INSUFFICIENT_BALANCE"
-	}
-	payload, _ := json.Marshal(map[string]interface{}{
-		"event": event,
-		"data": map[string]string{
-			"id":           payout.ProviderRef,
-			"status":       gatewayStatus,
-			"failure_code": failureCode,
-		},
-	})
-	return s.HandlePayoutWebhook(ctx, payload)
-}

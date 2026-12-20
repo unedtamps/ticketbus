@@ -30,15 +30,15 @@ Preconditions:
 - No previous payout test is still waiting on the same event.
 
 - **Full flow.** Run `$S payout "$RUN_ID"`. The test creates an event that ends
-  in 90 seconds, sells two tickets, requests the payout, confirms the mock
+  in 90 seconds, sells two tickets, requests the payout, confirms the fake
   gateway, and asserts:
   - ticketing status `paid_out`;
   - amount equals the settled booking total;
-  - provider ref starts with `dis-mock-`;
+  - provider ref starts with `disb-`;
   - `completed_at` is set;
   - a second request records attempt 2 but pays no transaction twice.
 - **Failure path.** Run `$S payout-failure "$RUN_ID-fail"`. The test confirms
-  the mock payout as failed and asserts the attempt is `failed`, the reason is
+  the fake payout as failed and asserts the attempt is `failed`, the reason is
   the organizer-facing Indonesian sentence, and the raw gateway code is not
   stored.
 - **Ledger proof.** Run `$S db`. The dump includes `payment.payouts`,
@@ -59,7 +59,9 @@ Preconditions:
 
 - Each payout test takes about 100 seconds because the event must end before
   the request is allowed.
-- The mock confirmation endpoint is on `:18083`, not the gateway.
+- The confirmation control API is on `:18090` (`/__test/payouts/{eventID}/…`),
+  not the gateway; the fake gateway then posts the payout webhook through
+  Traefik.
 - Gross equals net: there is no platform fee in the current code. Do not assert
   a fee deduction.
 - A second request after a successful payout is a new attempt with no earnings;

@@ -2,11 +2,11 @@
 
 package e2e
 
-// payout_test.go — organizer payout through the real stack with the mock
-// payment gateway. The gateway accepts disbursements asynchronously (PENDING,
-// like Xendit's rails), so the tests drive the confirmation — success and
-// failure — the way the gateway's webhook would, and assert the full
-// choreography: ticketing → payment → gateway → confirmation → ticketing.
+// payout_test.go — organizer payout through the real stack with the fake-xendit
+// gateway. The gateway accepts disbursements asynchronously (PENDING, like
+// Xendit's rails), so the tests drive the confirmation — success and failure —
+// the way the gateway's webhook would, and assert the full choreography:
+// ticketing → payment → gateway → confirmation → ticketing.
 // Per-service failure/retry edge cases live in the payment integration suite.
 //
 // The flow needs an event that has ended, so the test books while the event is
@@ -40,8 +40,8 @@ func TestE2E_Payout_FullFlow(t *testing.T) {
 	payout := env.confirmPayout(t, eo, eventID, "success", "paid_out", settleTimeout)
 	assert.EqualValues(t, 2*tt.PriceRupiah, payout.AmountRupiah,
 		"payout should equal the settled booking total")
-	assert.Contains(t, payout.ProviderRef, "dis-mock-",
-		"mock gateway reference expected, got %q", payout.ProviderRef)
+	assert.Contains(t, payout.ProviderRef, "disb-",
+		"fake-xendit payout reference expected, got %q", payout.ProviderRef)
 	assert.NotEmpty(t, payout.CompletedAt)
 	assert.Equal(t, 1, payout.Attempts)
 
@@ -79,6 +79,6 @@ func TestE2E_Payout_WebhookFailed(t *testing.T) {
 		"a failed payout is not a refund")
 	assert.NotContains(t, payout.FailureReason, "INSUFFICIENT_BALANCE",
 		"the raw gateway enum must not leak to the organizer")
-	assert.Contains(t, payout.ProviderRef, "dis-mock-",
+	assert.Contains(t, payout.ProviderRef, "disb-",
 		"even a failed attempt records which gateway payout it belongs to")
 }

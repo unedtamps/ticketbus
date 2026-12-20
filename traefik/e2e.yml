@@ -142,7 +142,7 @@ http:
       priority: 20
 
     payments:
-      rule: PathPrefix(`/api/payments`) && !PathPrefix(`/api/payments/internal`) && !PathPrefix(`/api/payments/booking/mock`)
+      rule: PathPrefix(`/api/payments`) && !PathPrefix(`/api/payments/internal`)
       service: payment
       middlewares:
         - cors

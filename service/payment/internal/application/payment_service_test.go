@@ -33,7 +33,7 @@ func newPaymentService(
 	return application.NewPaymentService(
 		txnRepo, refundRepo, mocks.NewMockRefundDestinationRepository(t),
 		mocks.NewMockPayoutRepository(t), processor, consumer,
-		payLogger, "mock", []string{"QRIS", "GOPAY"},
+		payLogger, "xendit", []string{"QRIS", "GOPAY"},
 	)
 }
 

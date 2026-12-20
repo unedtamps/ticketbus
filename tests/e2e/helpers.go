@@ -3,7 +3,7 @@
 package e2e
 
 // helpers.go — gateway HTTP helpers, identity, event fixtures, and the payment
-// automation (reserve → create session → deliver gateway webhook).
+// automation (reserve → create session → fake gateway webhook).
 //
 // Every request carries a real JWT. Traefik's forward-auth middleware calls the
 // auth service's /api/auth/verify and copies X-Authenticated-User-{ID,Role,Email}
@@ -375,9 +375,9 @@ func (env *TestEnv) waitBookingStatus(t *testing.T, cust account, bookingID, wan
 // The customer-facing initiate call goes through the gateway, so it also proves
 // the payments router and forward-auth work for that path.
 //
-// payBooking returns the gateway's payment_session_id. With PROVIDER=mock it is
-// deterministic — "ps-mock-" + booking id — but it is parsed from the response so
-// the helpers keep working if the provider is swapped for Xendit.
+// payBooking returns the gateway's payment_session_id. The fake gateway keys
+// sessions by reference_id, so it derives "ps-fake-" + booking id — but the id is
+// parsed from the response, so the helpers do not depend on that shape.
 //
 // The payment transaction is created asynchronously: reserve writes an
 // outbox row, ticketing's REST dispatcher posts it to the payment service in
@@ -486,12 +486,13 @@ func webhookStatus(event string) string {
 	return "EXPIRED"
 }
 
-// settle pays for a booking: creates the gateway session, then delivers the
-// completed webhook. Returns the session id for assertions.
+// settle pays for a booking: creates the gateway session, then completes it in
+// the fake gateway so it delivers the real payment_session.completed webhook
+// through Traefik. Returns the session id for assertions.
 func (env *TestEnv) settle(t *testing.T, cust account, bookingID string) string {
 	t.Helper()
 	sessionID := env.payBooking(t, cust, bookingID)
-	env.deliverWebhook(t, "payment_session.completed", bookingID, sessionID)
+	env.completeSessionViaGateway(t, bookingID)
 	return sessionID
 }
 
@@ -500,13 +501,15 @@ func (env *TestEnv) settle(t *testing.T, cust account, bookingID string) string 
 // suite exists to verify.
 func (env *TestEnv) settleBooking(t *testing.T, cust account, bookingID string) {
 	t.Helper()
-	sessionID := env.settle(t, cust, bookingID)
+	env.settle(t, cust, bookingID)
 
 	env.waitPaymentStatus(t, cust, bookingID, "completed", 30*time.Second)
 	env.waitBookingStatus(t, cust, bookingID, "confirmed", 60*time.Second)
 
-	// A duplicate delivery must not double-settle.
-	env.deliverWebhook(t, "payment_session.completed", bookingID, sessionID)
+	// A duplicate delivery must not double-settle. Completing an already
+	// completed session makes fake-xendit send the webhook again, the way
+	// Xendit retries a delivery it has not seen acknowledged.
+	env.completeSessionViaGateway(t, bookingID)
 	require.Equal(t, "completed", env.paymentStatus(t, cust, bookingID),
 		"duplicate webhook must not change the transaction")
 }
@@ -557,7 +560,7 @@ func (env *TestEnv) payoutStatus(t *testing.T, eo account, eventID string) payou
 
 // waitPayoutStatus polls until the event payout reaches want. The async chain
 // crosses ticketing outbox → Kafka → payment consumer → payment outbox →
-// dispatcher → mock gateway → confirmation → Kafka → ticketing consumer.
+// dispatcher → fake-xendit gateway → confirmation → Kafka → ticketing consumer.
 func (env *TestEnv) waitPayoutStatus(t *testing.T, eo account, eventID, want string, timeout time.Duration) payoutState {
 	t.Helper()
 	var last payoutState
@@ -568,10 +571,19 @@ func (env *TestEnv) waitPayoutStatus(t *testing.T, eo account, eventID, want str
 	return env.payoutStatus(t, eo, eventID)
 }
 
-// directPaymentJSON posts JSON straight to the payment service port. Only the
-// dev-only mock routes need it — everything public goes through the gateway.
-func (env *TestEnv) directPaymentJSON(path string) (int, []byte, error) {
-	req, err := http.NewRequest(http.MethodPost, env.paymentURL+path, nil)
+// fakeXenditJSON posts JSON to the fake gateway's /__test control API. This is
+// the only out-of-band channel a test uses: money still reaches the payment
+// service the way the provider sends it, as a webhook through Traefik.
+func (env *TestEnv) fakeXenditJSON(method, path string, body interface{}) (int, []byte, error) {
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, err
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, env.fakeXenditURL+path, r)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -585,17 +597,61 @@ func (env *TestEnv) directPaymentJSON(path string) (int, []byte, error) {
 	return resp.StatusCode, b, err
 }
 
+// completeSessionViaGateway marks the booking's session paid in the fake
+// gateway. The fake then POSTs payment_session.completed to Traefik, so the
+// payment service handles the provider's own webhook rather than a synthesized
+// one.
+func (env *TestEnv) completeSessionViaGateway(t *testing.T, bookingID string) {
+	t.Helper()
+	env.sessionOutcomeViaGateway(t, bookingID, "complete")
+}
+
+// expireSessionViaGateway expires the booking's session in the fake gateway and
+// delivers payment_session.expired through Traefik.
+func (env *TestEnv) expireSessionViaGateway(t *testing.T, bookingID string) {
+	t.Helper()
+	env.sessionOutcomeViaGateway(t, bookingID, "expire")
+}
+
+// sessionOutcomeViaGateway drives one /__test/sessions outcome. The fake
+// resolves sessions by payment_session_id or reference_id (the booking id).
+func (env *TestEnv) sessionOutcomeViaGateway(t *testing.T, bookingID, outcome string) {
+	t.Helper()
+	status, body, err := env.fakeXenditJSON(
+		http.MethodPost, "/__test/sessions/"+bookingID+"/"+outcome, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, status,
+		"fake-xendit %s session %s: %s", outcome, bookingID, body)
+}
+
 // confirmPayout plays the gateway settling (outcome "success") or rejecting
 // (outcome "failed") the event's latest payout attempt, retrying until
-// ticketing reflects the outcome. The mock route resolves the gateway
-// reference itself — the dispatcher records it only after delivery — so 404
-// answers ("not dispatched yet") are simply retried. Confirmations are
+// ticketing reflects the outcome. The fake gateway resolves the payout by
+// reference_id or description (the description carries the event id), so a 404
+// answers "not dispatched yet" and is simply retried. Confirmations are
 // idempotent, so the repeated posts mirror Xendit's own webhook retries.
 func (env *TestEnv) confirmPayout(t *testing.T, eo account, eventID, outcome, want string, timeout time.Duration) payoutState {
 	t.Helper()
+	var (
+		path string
+		body interface{}
+	)
+	switch outcome {
+	case "success":
+		path = "/__test/payouts/" + eventID + "/succeed"
+	case "failed":
+		path = "/__test/payouts/" + eventID + "/fail"
+		body = map[string]string{
+			"status":       "FAILED",
+			"failure_code": "INSUFFICIENT_BALANCE",
+		}
+	default:
+		t.Fatalf("unknown payout outcome %q", outcome)
+	}
+
 	var last payoutState
 	pollFor(t, timeout, pollInterval, func() bool {
-		statusCode, _, err := env.directPaymentJSON("/api/payments/payout/mock/" + eventID + "/" + outcome)
+		statusCode, _, err := env.fakeXenditJSON(http.MethodPost, path, body)
 		if err != nil || statusCode != http.StatusOK {
 			return false
 		}
@@ -605,9 +661,9 @@ func (env *TestEnv) confirmPayout(t *testing.T, eo account, eventID, outcome, wa
 	return env.payoutStatus(t, eo, eventID)
 }
 
-// endedEventWithSales creates an event that sold tickets through the mock
-// gateway and has just ended — the precondition for requesting a payout —
-// and returns the event id with the ticket type that was sold.
+// endedEventWithSales creates an event that sold tickets through fake-xendit
+// and has just ended — the precondition for requesting a payout — and returns
+// the event id with the ticket type that was sold.
 func (env *TestEnv) endedEventWithSales(t *testing.T, admin, eo account, tickets int) (string, ticketType) {
 	t.Helper()
 	endAt := time.Now().Add(90 * time.Second)

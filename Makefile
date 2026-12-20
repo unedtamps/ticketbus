@@ -1,8 +1,8 @@
 .PHONY: help infra-up infra-down infra-logs infra-clean \
-        dev dev-auth dev-ticketing dev-payment dev-mail dev-web \
+        dev dev-auth dev-ticketing dev-payment dev-mail dev-dlq dev-web \
         web web-build web-start \
-        build build-auth build-ticketing build-payment clean \
-        migrate migrate-auth-up migrate-ticketing-up migrate-payment-up \
+        build build-auth build-ticketing build-payment build-dlq clean \
+        migrate migrate-auth-up migrate-ticketing-up migrate-payment-up migrate-dlq-up \
         test lint format direnv-allow integration-test integration-test-race \
         hooks-install hooks-uninstall \
         e2e-keys e2e-up e2e-down e2e-status e2e-logs e2e \
@@ -103,6 +103,7 @@ dev:
 	$(MAKE) dev-ticketing & \
 	$(MAKE) dev-payment & \
 	$(MAKE) dev-mail & \
+	$(MAKE) dev-dlq & \
 	$(MAKE) dev-web  & \
 	wait
 
@@ -130,6 +131,10 @@ dev-mail:
 	@mkdir -p $(LOGS_DIR)
 	@bash -o pipefail -c 'direnv exec service/mail/cmd/api go run ./service/mail/cmd/api 2>&1 | tee $(LOGS_DIR)/mail.log'
 
+dev-dlq:
+	@mkdir -p $(LOGS_DIR)
+	@bash -o pipefail -c 'direnv exec service/dlq/cmd/api go run ./service/dlq/cmd/api 2>&1 | tee $(LOGS_DIR)/dlq.log'
+
 dev-web:
 	pnpm run dev
 
@@ -145,6 +150,7 @@ direnv-allow:
 	direnv allow service/auth/cmd/api
 	direnv allow service/ticketing/cmd/api
 	direnv allow service/payment/cmd/api
+	direnv allow service/dlq/cmd/api
 
 # Git hooks. The pre-push hook runs act-unit for feature branches and act-test
 # for master/v* tags. core.hooksPath keeps the script versioned with the repo, so
@@ -159,7 +165,7 @@ hooks-uninstall:
 	@echo "pre-push hook uninstalled"
 
 # Builds
-build: build-auth build-ticketing build-payment build-mail
+build: build-auth build-ticketing build-payment build-mail build-dlq
 
 build-auth:
 	@mkdir -p bin
@@ -177,6 +183,10 @@ build-mail:
 	@mkdir -p bin
 	go build -o bin/mail-service ./service/mail/cmd/api
 
+build-dlq:
+	@mkdir -p bin
+	go build -o bin/dlq-service ./service/dlq/cmd/api
+
 clean:
 	rm -rf bin
 
@@ -191,7 +201,10 @@ docker-build-ticketing:
 docker-build-payment:
 	docker build -f docker/Dockerfile --build-arg SERVICE=payment -t ticketbus/payment-service:latest .
 
-docker-build: docker-build-auth docker-build-ticketing docker-build-payment
+docker-build-dlq:
+	docker build -f docker/Dockerfile --build-arg SERVICE=dlq -t ticketbus/dlq-service:latest .
+
+docker-build: docker-build-auth docker-build-ticketing docker-build-payment docker-build-dlq
 
 # Docker migration image build (single image for all services)
 docker-migrate-build:
@@ -207,7 +220,10 @@ docker-migrate-run-ticketing:
 docker-migrate-run-payment:
 	docker run --rm --network=host ticketbus/ticketbus-migrations payment "$(DATABASE_URL_PAYMENT)" up
 
-docker-migrate-run: docker-migrate-run-auth docker-migrate-run-ticketing docker-migrate-run-payment
+docker-migrate-run-dlq:
+	docker run --rm --network=host ticketbus/ticketbus-migrations dlq "$(DATABASE_URL_DLQ)" up
+
+docker-migrate-run: docker-migrate-run-auth docker-migrate-run-ticketing docker-migrate-run-payment docker-migrate-run-dlq
 
 # End-to-end stack (docker/docker-compose.e2e.yml)
 e2e-keys:
@@ -315,6 +331,7 @@ obs-logs:
 DATABASE_URL_AUTH      ?= $(shell direnv exec service/auth/cmd/api sh -c 'echo $$DATABASE_URL')
 DATABASE_URL_TICKETING ?= $(shell direnv exec service/ticketing/cmd/api sh -c 'echo $$DATABASE_URL')
 DATABASE_URL_PAYMENT   ?= $(shell direnv exec service/payment/cmd/api sh -c 'echo $$DATABASE_URL')
+DATABASE_URL_DLQ       ?= $(shell direnv exec service/dlq/cmd/api sh -c 'echo $$DATABASE_URL')
 
 migrate-auth-up:
 	migrate -path migrations/auth -database "$(DATABASE_URL_AUTH)" up
@@ -325,7 +342,10 @@ migrate-ticketing-up:
 migrate-payment-up:
 	migrate -path migrations/payment -database "$(DATABASE_URL_PAYMENT)" up
 
-migrate: migrate-auth-up migrate-ticketing-up migrate-payment-up
+migrate-dlq-up:
+	migrate -path migrations/dlq -database "$(DATABASE_URL_DLQ)" up
+
+migrate: migrate-auth-up migrate-ticketing-up migrate-payment-up migrate-dlq-up
 
 # Testing
 test:

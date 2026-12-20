@@ -55,6 +55,11 @@ http:
         servers:
           - url: http://payment:8083
 
+    dlq:
+      loadBalancer:
+        servers:
+          - url: http://dlq:8086
+
   routers:
     auth:
       rule: PathPrefix(`/api/auth`)
@@ -117,6 +122,15 @@ http:
         - cors
         - ratelimit
       priority: 30
+
+    admin-dead-letters:
+      rule: PathPrefix(`/api/admin/dead-letters`)
+      service: dlq
+      middlewares:
+        - cors
+        - ratelimit
+        - forward-auth
+      priority: 20
 
     admin-events:
       rule: PathPrefix(`/api/admin/events`)

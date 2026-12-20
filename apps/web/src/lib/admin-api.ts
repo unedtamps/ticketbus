@@ -90,3 +90,62 @@ export const adminRefundApi = {
     return api.post<void>(`/api/admin/refunds/${id}/retry`);
   },
 };
+
+export type DeadLetterStatus = "pending" | "replayed" | "ignored";
+
+// DeadLetter is one row of the admin DLQ table. The payload is only present on
+// the detail endpoint.
+export interface DeadLetter {
+  id: string;
+  service: string;
+  origin_topic: string;
+  origin_partition: number;
+  origin_offset: number;
+  dlq_topic: string;
+  dlq_partition: number;
+  dlq_offset: number;
+  key: string;
+  error: string;
+  attempts: number;
+  first_failed_at: string;
+  status: DeadLetterStatus;
+  replay_count: number;
+  replayed_at?: string;
+  replayed_by?: string;
+  created_at: string;
+  payload?: string;
+}
+
+export interface DeadLetterQuery {
+  status?: DeadLetterStatus | "";
+  service?: string;
+  origin_topic?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export const dlqApi = {
+  list(params: DeadLetterQuery = {}) {
+    return api.get<DeadLetter[]>("/api/admin/dead-letters", {
+      status: params.status ?? "",
+      service: params.service ?? "",
+      origin_topic: params.origin_topic ?? "",
+      limit: params.limit ?? 25,
+      offset: params.offset ?? 0,
+    });
+  },
+
+  get(id: string) {
+    return api.get<DeadLetter>(`/api/admin/dead-letters/${id}`);
+  },
+
+  // Publishes the stored payload back to its origin topic. The backend refuses
+  // a row that is not pending.
+  replay(id: string) {
+    return api.post<DeadLetter>(`/api/admin/dead-letters/${id}/replay`);
+  },
+
+  ignore(id: string) {
+    return api.post<{ status: string }>(`/api/admin/dead-letters/${id}/ignore`);
+  },
+};

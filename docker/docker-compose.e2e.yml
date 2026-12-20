@@ -96,6 +96,21 @@ services:
       retries: 30
     networks: [e2e-net]
 
+  postgres-dlq:
+    <<: *postgres-common
+    container_name: e2e-postgres-dlq
+    ports:
+      - "15436:5432"
+    environment:
+      <<: *postgres-env
+      POSTGRES_DB: dlq_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ticketbus -d dlq_db"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [e2e-net]
+
   migrate-auth:
     build: *migrations-build
     image: ticketbus/e2e-migrations
@@ -132,6 +147,19 @@ services:
       - up
     depends_on:
       postgres-payment:
+        condition: service_healthy
+    networks: [e2e-net]
+
+  migrate-dlq:
+    build: *migrations-build
+    image: ticketbus/e2e-migrations
+    container_name: e2e-migrate-dlq
+    command:
+      - dlq
+      - postgres://ticketbus:ticketbus@postgres-dlq:5432/dlq_db?sslmode=disable
+      - up
+    depends_on:
+      postgres-dlq:
         condition: service_healthy
     networks: [e2e-net]
 
@@ -252,6 +280,33 @@ services:
       start_period: 5s
     networks: [e2e-net]
 
+  dlq:
+    build:
+      <<: *service-build
+      args:
+        SERVICE: dlq
+    image: ticketbus/e2e-dlq
+    container_name: e2e-dlq
+    environment:
+      APP_ENV: e2e
+      PORT: "8086"
+      DATABASE_URL: postgres://ticketbus:ticketbus@postgres-dlq:5432/dlq_db?sslmode=disable
+      KAFKA_BROKERS: kafka:29092
+      DLQ_TOPICS: payment.dlq,ticketing.dlq,mail.dlq
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+    depends_on:
+      migrate-dlq:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8086/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+      start_period: 5s
+    networks: [e2e-net]
+
   maildev:
     # Fake SMTP for e2e: the mail service delivers e-tickets here. Inbox UI on
     # the host at http://localhost:11080.
@@ -308,6 +363,8 @@ services:
       ticketing:
         condition: service_healthy
       payment:
+        condition: service_healthy
+      dlq:
         condition: service_healthy
     networks: [e2e-net]
 

@@ -148,7 +148,6 @@ func main() {
 		return eventSvc.HandlePayoutCompleted(ctx, evt)
 	})
 	go outboxWorker.Run(ctx)
-	go sharedkafka.RunDLQ(ctx, logger, kafkaBrokers, "ticketing-service-dlq", cfg.ConsumerDLQTopic)
 	go restDispatcher.Run(ctx)
 	if err := bookingSvc.StartConsumers(ctx); err != nil {
 		logger.Error("failed to start kafka consumers", "error", err)

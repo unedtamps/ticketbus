@@ -50,6 +50,11 @@ http:
         servers:
           - url: http://host.docker.internal:8083
 
+    dlq:
+      loadBalancer:
+        servers:
+          - url: http://host.docker.internal:8086
+
   routers:
     auth:
       rule: PathPrefix(`/api/auth`)
@@ -152,6 +157,15 @@ http:
     admin-payouts:
       rule: PathPrefix(`/api/admin/payouts`)
       service: ticketing
+      middlewares:
+        - cors
+        - ratelimit
+        - forward-auth
+      priority: 20
+
+    admin-dead-letters:
+      rule: PathPrefix(`/api/admin/dead-letters`)
+      service: dlq
       middlewares:
         - cors
         - ratelimit

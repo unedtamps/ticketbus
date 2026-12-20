@@ -130,7 +130,6 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go outboxWorker.Run(ctx)
-	go sharedkafka.RunDLQ(ctx, logger, kafkaBrokers, "payment-service-dlq", cfg.ConsumerDLQTopic)
 	go runner.Run(ctx)
 	_ = svc.StartConsumer(ctx)
 	svc.StartExpiryPoller(ctx, cfg.ExpiryPollSec)

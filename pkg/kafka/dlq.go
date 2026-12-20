@@ -2,7 +2,6 @@ package kafka
 
 import (
 	"context"
-	"log/slog"
 	"strconv"
 	"time"
 
@@ -76,32 +75,6 @@ func ParseDeadLetter(msg Message) DeadLetter {
 	dl.OriginOffset, _ = strconv.ParseInt(headerValue(msg.Headers, HeaderOriginOffset), 10, 64)
 	dl.Attempts, _ = strconv.Atoi(headerValue(msg.Headers, HeaderAttempts))
 	return dl
-}
-
-// RunDLQ consumes a service's dead-letter topic and logs each message with its
-// origin and failure. It is quarantine-only: it never re-publishes and never
-// dead-letters a dead letter, so a poison message cannot loop.
-func RunDLQ(ctx context.Context, logger *slog.Logger, brokers []string, groupID, topic string) {
-	consumer := NewConsumer(brokers, topic, groupID, WithLogger(logger))
-	defer consumer.Close()
-
-	err := consumer.Consume(ctx, func(_ context.Context, msg Message) error {
-		dl := ParseDeadLetter(msg)
-		logger.Error("dead letter",
-			"origin_topic", dl.OriginTopic,
-			"origin_partition", dl.OriginPartition,
-			"origin_offset", dl.OriginOffset,
-			"key", msg.Key,
-			"error", dl.Error,
-			"attempts", dl.Attempts,
-			"first_failed_at", dl.FirstFailedAt,
-			"value_bytes", len(msg.Value),
-		)
-		return nil
-	})
-	if err != nil {
-		logger.Error("dead letter consumer stopped", "topic", topic, "error", err)
-	}
 }
 
 func headerValue(headers []kafkago.Header, key string) string {

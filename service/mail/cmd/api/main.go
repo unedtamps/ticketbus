@@ -72,7 +72,6 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go sharedkafka.RunDLQ(ctx, logger, kafkaBrokers, "mail-service-dlq", cfg.ConsumerDLQTopic)
 	go svc.StartConsumer(ctx)
 
 	r := chi.NewRouter()

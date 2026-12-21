@@ -401,7 +401,7 @@ format:
 
 # k6 load testing
 K6 ?= k6
-TARGET_HOST ?= http://localhost:8000
+TARGET_HOST ?= http://localhost:28000
 
 k6-smoke:
 	TARGET_HOST=$(TARGET_HOST) $(K6) run apps/k6/smoke.js

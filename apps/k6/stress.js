@@ -25,7 +25,7 @@ export const options = {
   },
 };
 
-const HOST = __ENV.TARGET_HOST || "http://localhost:8000";
+const HOST = __ENV.TARGET_HOST || "http://localhost:28000";
 
 export function setup() {
   const ts = Date.now();

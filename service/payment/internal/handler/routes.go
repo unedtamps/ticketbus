@@ -16,10 +16,6 @@ func (h *PaymentHandler) Routes() chi.Router {
 	// gateway's /api/payments/webhook route prefix)
 	r.Post("/api/payments/webhook/payout", h.PayoutWebhook)
 
-	// Dev-only mock webhook simulator (blocked at the gateway — see traefik/dynamic.yml)
-	r.Post("/api/payments/booking/mock/{booking_id}/{status}", h.MockSessionWebhook)
-	r.Post("/api/payments/payout/mock/{event_id}/{status}", h.MockPayoutWebhook)
-
 	// Internal service-to-service routes (protected by X-Internal-Key)
 	r.With(h.requireInternalKey).Post("/api/payments/internal", h.InitiateTxnForBooking)
 

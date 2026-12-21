@@ -153,7 +153,10 @@ func TestRefund_CancelBlockedAfterPayoutPaidOut(t *testing.T) {
 	assert.Zero(t, n, "a paid-out organizer payout must not be refunded automatically")
 }
 
-func makeProcessingRefund(t *testing.T, env *TestEnv, eventID string) (string, string) {
+// makeProcessingRefund drives a refund to the in-flight state against the fake
+// gateway, returning the refund id, its transaction id, and the payout id
+// fake-xendit issued so tests can control that payout's gateway status.
+func makeProcessingRefund(t *testing.T, env *TestEnv, eventID string) (refundID, txnID, providerRef string) {
 	t.Helper()
 	cust, _, txnID := completedTransaction(t, env, eventID)
 	require.NoError(t, env.svc.SaveRefundAccount(context.Background(),
@@ -161,11 +164,10 @@ func makeProcessingRefund(t *testing.T, env *TestEnv, eventID string) (string, s
 	require.NoError(t, env.svc.HandleEventCancelled(context.Background(), eventID))
 	_ = cust
 
-	var refundID string
 	require.NoError(t, env.payPool.QueryRow(context.Background(),
 		`SELECT id FROM refund_requests WHERE transaction_id=$1`, txnID).Scan(&refundID))
 
-	result, err := env.mock.CreatePayout(context.Background(), domain.PayoutRequest{
+	result, err := env.proc.CreatePayout(context.Background(), domain.PayoutRequest{
 		ReferenceID:       "gw-" + refundID,
 		AmountRupiah:      defaultAmount,
 		Currency:          "IDR",
@@ -175,22 +177,27 @@ func makeProcessingRefund(t *testing.T, env *TestEnv, eventID string) (string, s
 		AccountHolderName: "Customer",
 	})
 	require.NoError(t, err)
+	providerRef = result.ProviderRef
+	// The fake gateway reports refund payouts as SUCCEEDED by default; park
+	// this one in an in-flight state so RetryRefund has to ask the gateway.
+	require.True(t, env.xendit.SetPayoutStatus(providerRef, domain.GatewayPayoutPending, ""),
+		"fake gateway has no payout %q", providerRef)
 
 	_, err = env.payPool.Exec(context.Background(), `
 		UPDATE refund_requests
 		SET status='processing', provider_ref=$2, attempt=0
-		WHERE id=$1`, refundID, result.ProviderRef)
+		WHERE id=$1`, refundID, providerRef)
 	require.NoError(t, err)
 	_, err = env.payPool.Exec(context.Background(), `
 		UPDATE transactions SET refund_status='processing' WHERE id=$1`, txnID)
 	require.NoError(t, err)
-	return refundID, txnID
+	return refundID, txnID, providerRef
 }
 
 func TestRetryRefund_ProcessingSucceededSettlesInsteadOfRepaying(t *testing.T) {
 	env := getTestEnv()
-	refundID, txnID := makeProcessingRefund(t, env, newEventID())
-	env.mock.SetPayoutStatus(domain.GatewayPayoutSucceeded)
+	refundID, txnID, providerRef := makeProcessingRefund(t, env, newEventID())
+	require.True(t, env.xendit.SetPayoutStatus(providerRef, domain.GatewayPayoutSucceeded, ""))
 
 	require.NoError(t, env.svc.RetryRefund(context.Background(), refundID))
 
@@ -203,8 +210,8 @@ func TestRetryRefund_ProcessingSucceededSettlesInsteadOfRepaying(t *testing.T) {
 
 func TestRetryRefund_ProcessingInFlightRejects(t *testing.T) {
 	env := getTestEnv()
-	refundID, _ := makeProcessingRefund(t, env, newEventID())
-	env.mock.SetPayoutStatus(domain.GatewayPayoutPending)
+	refundID, _, providerRef := makeProcessingRefund(t, env, newEventID())
+	require.True(t, env.xendit.SetPayoutStatus(providerRef, domain.GatewayPayoutPending, ""))
 
 	err := env.svc.RetryRefund(context.Background(), refundID)
 	assert.ErrorIs(t, err, domain.ErrRefundInFlight)
@@ -217,8 +224,9 @@ func TestRetryRefund_ProcessingInFlightRejects(t *testing.T) {
 
 func TestRetryRefund_ProcessingFailedResets(t *testing.T) {
 	env := getTestEnv()
-	refundID, txnID := makeProcessingRefund(t, env, newEventID())
-	env.mock.SetPayoutStatus(domain.GatewayPayoutFailed)
+	refundID, txnID, providerRef := makeProcessingRefund(t, env, newEventID())
+	require.True(t, env.xendit.SetPayoutStatus(
+		providerRef, domain.GatewayPayoutFailed, "INSUFFICIENT_BALANCE"))
 
 	require.NoError(t, env.svc.RetryRefund(context.Background(), refundID))
 

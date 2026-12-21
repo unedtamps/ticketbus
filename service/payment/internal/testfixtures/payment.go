@@ -75,7 +75,7 @@ func NewTestTransaction(opts ...TransactionOption) *domain.Transaction {
 		AmountRupiah: 10000,
 		Currency:     "USD",
 		Status:       domain.StatusPending,
-		Provider:     "mock",
+		Provider:     "xendit",
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}

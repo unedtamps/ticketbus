@@ -22,6 +22,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: ${{ env.ACT != 'true' }}
           cache-dependency-path: go.sum
 
       - run: go test -race -count=1 ./...
@@ -37,6 +38,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: ${{ env.ACT != 'true' }}
           cache-dependency-path: go.sum
 
       - run: >
@@ -58,6 +60,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: ${{ env.ACT != 'true' }}
           cache-dependency-path: |
             go.sum
             tests/e2e/go.sum

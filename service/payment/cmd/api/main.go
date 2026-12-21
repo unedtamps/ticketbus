@@ -21,7 +21,6 @@ import (
 	"github.com/unedtamps/ticketbus/service/payment/internal/application"
 	"github.com/unedtamps/ticketbus/service/payment/internal/config"
 	"github.com/unedtamps/ticketbus/service/payment/internal/disbursement"
-	"github.com/unedtamps/ticketbus/service/payment/internal/domain"
 	"github.com/unedtamps/ticketbus/service/payment/internal/handler"
 	paykafka "github.com/unedtamps/ticketbus/service/payment/internal/kafka"
 	"github.com/unedtamps/ticketbus/service/payment/internal/postgres"
@@ -63,17 +62,9 @@ func main() {
 	refundDestRepo := postgres.NewRefundDestinationRepo(pool)
 	payoutRepo := postgres.NewPayoutRepo(pool, cfg.Provider)
 
-	var payProcessor domain.PaymentProcessor
-	switch cfg.Provider {
-	case "xendit":
-		payProcessor = processor.NewXenditProcessor(
-			cfg.XenditBaseURL, cfg.XenditPayoutBaseURL, cfg.XenditPayoutPath, cfg.XenditAPIKey,
-		)
-	case "mock":
-		fallthrough
-	default:
-		payProcessor = processor.NewMockProcessor()
-	}
+	payProcessor := processor.NewXenditProcessor(
+		cfg.XenditBaseURL, cfg.XenditPayoutBaseURL, cfg.XenditPayoutPath, cfg.XenditAPIKey,
+	)
 
 	kafkaBrokers := strings.Split(cfg.KafkaBrokers, ",")
 	kafkaProducer := sharedkafka.NewProducer(kafkaBrokers)

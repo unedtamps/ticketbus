@@ -23,10 +23,11 @@ type Config struct {
 	OutboxConcurrency     int    `env:"OUTBOX_CONCURRENCY,required,notEmpty"`
 	OutboxPollMs          int    `env:"OUTBOX_POLL_MS,required,notEmpty"`
 
-	// Provider: "mock" (dev/tests) or "xendit" (sandbox/live).
-	Provider string `env:"PROVIDER,required,notEmpty"`
+	// Provider is always "xendit" (sandbox/live). The field stays so the
+	// configured provider can be recorded on transactions.
+	Provider string `env:"PROVIDER" envDefault:"xendit"`
 
-	// Xendit configuration (required when PROVIDER=xendit).
+	// Xendit configuration.
 	XenditAPIKey  string `env:"XENDIT_API_KEY"`
 	XenditBaseURL string `env:"XENDIT_BASE_URL,required,notEmpty"`
 	// Payouts API. XENDIT_BASE_URL points at /v1 for Payment Sessions; the
@@ -60,8 +61,8 @@ type Config struct {
 	ExpiryPollSec int `env:"EXPIRY_POLL_SEC,required,notEmpty"`
 
 	// Optional payment channel list (comma-separated Xendit channel codes).
-	// Not sent to Xendit anymore — the gateway enables all channels activated
-	// for the account. Kept for the mock provider / future dashboard control.
+	// Not sent to Xendit — the gateway enables all channels activated for the
+	// account. Kept for future dashboard control.
 	PaymentMethods string `env:"PAYMENT_METHODS"`
 }
 
@@ -88,15 +89,11 @@ func Load() (*Config, error) {
 
 // Validate checks cross-field constraints.
 func (c *Config) Validate() error {
-	switch c.Provider {
-	case "mock", "xendit":
-	default:
-		return fmt.Errorf("PROVIDER must be 'mock' or 'xendit', got %q", c.Provider)
+	if c.Provider != "xendit" {
+		return fmt.Errorf("PROVIDER must be 'xendit', got %q", c.Provider)
 	}
-	if c.Provider == "xendit" {
-		if c.XenditAPIKey == "" {
-			return fmt.Errorf("XENDIT_API_KEY is required when PROVIDER=xendit")
-		}
+	if c.XenditAPIKey == "" {
+		return fmt.Errorf("XENDIT_API_KEY is required")
 	}
 	if c.ExpiryPollSec <= 0 {
 		return fmt.Errorf("EXPIRY_POLL_SEC must be > 0, got %d", c.ExpiryPollSec)

@@ -6,7 +6,7 @@
         test lint format direnv-allow integration-test integration-test-race \
         hooks-install hooks-uninstall \
         e2e-keys e2e-up e2e-down e2e-status e2e-logs e2e \
-        act-list act-unit act-integration act-e2e act-test act-deploy act-all \
+        act-list act-unit act-integration act-e2e act-test act-deploy act-all act-cache-clean \
         obs-up obs-down obs-clean obs-status obs-logs \
         k6-smoke k6-load k6-stress
 
@@ -20,8 +20,12 @@ E2E_COMPOSE := docker/docker-compose.e2e.yml
 E2E_KEYS    := docker/e2e/keys
 
 ACT_IMAGE ?= catthehacker/ubuntu:act-latest
-ACT_FLAGS := -b --network host \
+ACT_CACHE_VOLUMES := \
+	-v ticketbus-act-gomod:/root/go/pkg/mod \
+	-v ticketbus-act-gocache:/root/.cache/go-build
+ACT_FLAGS := -b --network host --pull=false --no-cache-server --rm \
 	-P ubuntu-latest=$(ACT_IMAGE) \
+	--container-options "$(ACT_CACHE_VOLUMES)" \
 	--env HOST_REPO_ROOT=$(CURDIR) \
 	--env ACT=true
 
@@ -73,6 +77,7 @@ help:
 	@echo "  make act-test              Run the whole Test workflow locally with act"
 	@echo "  make act-deploy            Build every image locally with act (no registry push)"
 	@echo "  make act-all               act-test, then act-deploy"
+	@echo "  make act-cache-clean       Remove persistent Docker volumes used by act"
 	@echo ""
 	@echo "  make obs-up                Start collector + Tempo + Loki + Prometheus + Grafana"
 	@echo "  make obs-down              Stop the observability stack"
@@ -281,6 +286,9 @@ act-deploy:
 		--input push=false $(ACT_FLAGS)
 
 act-all: act-test act-deploy
+
+act-cache-clean:
+	docker volume rm -f ticketbus-act-gomod ticketbus-act-gocache
 
 # Observability (logs only). The collector tails $(LOGS_DIR)/*.log written by the
 # dev-* targets and ships them to Loki, so log aggregation needs no application

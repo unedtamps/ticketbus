@@ -23,7 +23,6 @@ import (
 	"github.com/unedtamps/ticketbus/pkg/dto"
 )
 
-
 func doJSON(
 	method, url string,
 	body interface{},
@@ -64,7 +63,6 @@ func pollFor(t *testing.T, timeout, interval time.Duration, fn func() bool, msg 
 	t.Fatalf("%s timed out after %v", msg, timeout)
 }
 
-
 // customer is a synthetic customer. The payment handler runs behind
 // sharedhttp.WithUserContext, which trusts the X-Authenticated-* headers the
 // API gateway sets, so no auth service call or signed JWT is needed.
@@ -88,7 +86,6 @@ func newCustomer() customer {
 		},
 	}
 }
-
 
 // seedTxn creates the transaction row the way the ticketing service does during
 // reserve, by calling the internal endpoint with X-Internal-Key. The payment
@@ -144,10 +141,9 @@ func newBookingID() string { return uuid.NewString() }
 
 func newEventID() string { return uuid.NewString() }
 
-
 // postCompletedWebhook simulates the gateway reporting a completed session. The
 // provider ref is read from the stored transaction so it always matches the
-// mock processor's session.
+// fake-xendit session (ps-fake-<booking id>).
 func (env *TestEnv) postCompletedWebhook(t *testing.T, bookingID string) {
 	t.Helper()
 	var providerRef string
@@ -212,19 +208,16 @@ func fixtureWebhook(t *testing.T, name, bookingID, sessionID string) string {
 	return strings.ReplaceAll(body, "{{sessionID}}", sessionID)
 }
 
-// postMockSession calls the dev-only mock webhook simulator route.
-func postMockSession(t *testing.T, payURL, bookingID, status string) int {
+// gatewaySessionOutcome asks fake-xendit to move a booking's session to
+// COMPLETED ("complete") or EXPIRED ("expire") and to deliver the matching
+// webhook, exactly as the real gateway does after the customer pays or the
+// session lapses. It requires the webhook to be accepted.
+func (env *TestEnv) gatewaySessionOutcome(t *testing.T, bookingID, outcome string) {
 	t.Helper()
-	resp, _, err := doJSON(
-		http.MethodPost,
-		payURL+"/api/payments/booking/mock/"+bookingID+"/"+status,
-		nil,
-		nil,
-	)
-	require.NoError(t, err)
-	return resp.StatusCode
+	code, err := env.xendit.TriggerSessionWebhook(context.Background(), bookingID, outcome)
+	require.NoError(t, err, "trigger %s for booking %s", outcome, bookingID)
+	require.Equal(t, http.StatusOK, code, "webhook receiver rejected %s for booking %s", outcome, bookingID)
 }
-
 
 // emitEventCancelled publishes event.cancelled the way the ticketing service
 // does through its outbox, so the payment consumer reacts without ticketing
@@ -238,7 +231,6 @@ func (env *TestEnv) emitEventCancelled(t *testing.T, eventID string) {
 		dto.EventCancelled{EventID: eventID, At: time.Now()},
 	))
 }
-
 
 func (env *TestEnv) txnStatusByBooking(t *testing.T, bookingID string) string {
 	t.Helper()

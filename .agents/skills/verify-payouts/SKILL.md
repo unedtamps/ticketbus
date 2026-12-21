@@ -6,9 +6,9 @@ description: Launch TicketSaas's disposable e2e stack and prove the shared disbu
 # Verify payouts
 
 This skill proves the money-out paths in the real stack: ticketing payout
-requests, payment's shared disbursement engine, the mock gateway, the return
-webhook, the ledger rows, and the customer refund cascade. It exercises the
-same gateway and forward-auth path a user or admin reaches.
+requests, payment's shared disbursement engine, the fake-xendit gateway, the
+return webhook, the ledger rows, and the customer refund cascade. It exercises
+the same gateway and forward-auth path a user or admin reaches.
 
 Use it for changes to:
 
@@ -34,14 +34,16 @@ From the repository root:
 writes an ownership marker at `/tmp/opencode/verify-payouts/owned`.
 
 The e2e stack uses fixed host ports: gateway `:8100`, auth `:18081`, ticketing
-`:18082`, payment `:18083`, mail `:18084`, maildev `:11080`. Only one e2e stack
-can run at a time.
+`:18082`, payment `:18083`, mail `:18084`, maildev `:11080`, fake-xendit
+`:18090`. Only one e2e stack can run at a time.
 
 The `--no-build` path uses the existing `ticketbus/e2e-*:latest` images. After
-changing payment or ticketing code, rebuild the affected image:
+changing payment, ticketing, or the fake gateway code, rebuild the affected
+image:
 
 ```sh
 docker compose -f docker/docker-compose.e2e.yml build payment ticketing
+docker compose -f docker/docker-compose.e2e.yml build fake-xendit
 ```
 
 If a migration changed, rebuild the migration image too:
@@ -85,7 +87,7 @@ payout, so the full-flow command takes about 100 seconds.
 S=.agents/skills/verify-payouts/scripts/e2e-payouts.sh
 RUN_ID=$(date +%Y%m%d-%H%M%S)
 
-# Organizer payout: request, mock gateway, webhook, ticketing mirror,
+# Organizer payout: request, fake-xendit gateway, webhook, ticketing mirror,
 # second attempt with no double-pay.
 $S payout "$RUN_ID"
 
@@ -149,8 +151,8 @@ Proof standards:
   `transactions.refund_status` agree, and the amount matches the settled
   transaction.
 - Capture the action and the resulting rows, not just a green test line.
-- Do not weaken a journey because the mock gateway returns `PENDING`; the test
-  helper drives the confirmation explicitly.
+- Do not weaken a journey because the fake gateway returns `ACCEPTED`; the
+  test helper drives the confirmation explicitly.
 
 A previous proof lives under `docs/verification/payouts/artifacts/` after the
 first verified run.
@@ -172,9 +174,11 @@ containers by name, and never tear down a stack you did not start.
 
 - **The payout tests take about 100 seconds each** because the event must end
   before the organizer can request the money. Do not treat that as a hang.
-- **The mock gateway route is direct-only.** Payout confirmation uses
-  `http://localhost:18083/api/payments/payout/mock/...`; Traefik blocks the
-  mock route. That is the intended test boundary.
+- **The fake gateway is controlled out-of-band.** Payout confirmation drives
+  `http://localhost:18090/__test/payouts/{eventID}/succeed` or `/fail`; the fake
+  gateway then delivers the payout webhook through Traefik, which is the same
+  path the real provider takes. That direct control API is the intended test
+  boundary.
 - **The engine is shared, the ledgers are not.** Organizer payouts still live in
   `payouts` + `event_payout_attempts`; refunds live in `refund_requests`.
   "Unified" means one runner and one outcome mapper, not one table.
@@ -212,9 +216,9 @@ interaction, or admin retry, re-run the doctor, one feature journey, and the
 safety integration suite. Use `/maintain-verification-skill` to bring this map
 and its evidence back in line with the code.
 
-Last proven end to end: **2026-11-15**, run `run-payout-proof`, on a clean
-`verify-payouts` stack. `TestE2E_Payout_FullFlow` passed in 104s; the ledger
-dump showed payment and ticketing agreeing on attempt 1 `paid_out` / 20000 /
-`dis-mock-…` and attempt 2 `failed` / 0. Evidence:
-`docs/verification/payouts/artifacts/run-payout-proof/`. The refund/cancellation
-e2e tests and the payment integration safety suite pass on the same engine.
+Last proven end to end: **2026-11-15**, run `run-payout-proof`, on the previous
+in-process payment-gateway harness. The harness now drives fake-xendit and
+expects `disb-…` provider refs, so re-run `$S payout` and `$S payout-failure` to
+refresh this proof. The refund/cancellation e2e tests and the payment
+integration safety suite pass on the same engine. Evidence:
+`docs/verification/payouts/artifacts/run-payout-proof/`.

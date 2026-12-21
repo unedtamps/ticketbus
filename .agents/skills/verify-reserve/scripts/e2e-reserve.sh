@@ -10,7 +10,7 @@ cd "$ROOT"
 
 COMPOSE="docker/docker-compose.e2e.yml"
 BASE=${E2E_BASE_URL:-http://localhost:8100}
-PAY=${E2E_PAYMENT_URL:-http://localhost:18083}
+FAKE_XENDIT=${E2E_FAKE_XENDIT_URL:-http://localhost:18090}
 STATE_DIR=${VERIFY_RESERVE_STATE_DIR:-/tmp/opencode/verify-reserve}
 STATE_FILE="$STATE_DIR/owned"
 mkdir -p "$STATE_DIR"
@@ -29,6 +29,9 @@ doctor() {
   local health
   health=$(curl -fsS "$BASE/api/auth/health") || die "gateway/auth health failed at $BASE"
   echo "$health" | jq .
+  local fake_health
+  fake_health=$(curl -fsS "$FAKE_XENDIT/health") || die "fake-xendit health failed at $FAKE_XENDIT"
+  echo "$fake_health" | jq .
   local running
   running=$(docker compose -f "$COMPOSE" ps --status running --format '{{.Name}}' | wc -l | tr -d ' ')
   [ "$running" -ge 10 ] || die "only $running e2e containers running; expected the full stack"
@@ -124,7 +127,7 @@ fixture() {
 export RUN_ID='$run_id'
 export OUT='$out'
 export BASE='$BASE'
-export PAY='$PAY'
+export FAKE_XENDIT='$FAKE_XENDIT'
 export EVENT_ID='$event'
 export VIP_ID='$tt'
 export VIP_PRICE='$price'
@@ -244,7 +247,7 @@ settle() {
     sleep 1
   done
   [ "$code" = "200" ] || die "payment start never became ready"
-  curl -fsS -X POST "$PAY/api/payments/booking/mock/$booking/success" -o "$out/mock-success.json"
+  curl -fsS -X POST "$FAKE_XENDIT/__test/sessions/$booking/complete" -o "$out/session-complete.json"
   for _ in $(seq 1 60); do
     curl -fsS "$BASE/api/bookings/$booking" -H "Authorization: Bearer $CUSTOMER_TOKEN" -o "$out/booking-settled.json"
     st=$(jq -r '.data.status' "$out/booking-settled.json")
@@ -269,7 +272,7 @@ expire() {
     sleep 1
   done
   [ "$code" = "200" ] || die "payment start never became ready"
-  curl -fsS -X POST "$PAY/api/payments/booking/mock/$booking/expired" -o "$out/mock-expired.json"
+  curl -fsS -X POST "$FAKE_XENDIT/__test/sessions/$booking/expire" -o "$out/session-expired.json"
   for _ in $(seq 1 60); do
     curl -fsS "$BASE/api/bookings/$booking" -H "Authorization: Bearer $CUSTOMER_TOKEN" -o "$out/booking-expired.json"
     st=$(jq -r '.data.status' "$out/booking-expired.json")
@@ -302,8 +305,8 @@ usage: $0 <command> [args]
   retry [qty] [dir]      repeat without a key (now rejected with 400)
   idempotent [qty] [dir] repeat with the same Idempotency-Key and replay the hold
   status [dir]           list this customer's bookings and VIP availability
-  settle <booking> [dir] start the mock payment and wait for confirmation
-  expire <booking> [dir] start the mock payment, expire it, and wait for seat release
+  settle <booking> [dir] start the payment and complete the session in fake-xendit
+  expire <booking> [dir] start the payment, expire the session, and wait for seat release
   down                   tear down only a stack this workspace started
 USAGE
     exit 1

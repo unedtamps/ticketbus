@@ -16,8 +16,9 @@ import (
 // TestE2E_Expiry_WebhookExpiresBooking verifies that an expired session webhook
 // expires the transaction and releases the reserved seats.
 //
-// The gateway sends payment_session.expired; the payment service writes the
-// outbox row and Kafka carries it to the ticketing consumer.
+// The fake gateway sends payment_session.expired after the test expires the
+// session through its control API; the payment service writes the outbox row
+// and Kafka carries it to the ticketing consumer.
 //
 // The payment service's own expiry sweeper — which expires a transaction whose
 // deadline passed with no webhook at all — is covered by the payment service
@@ -37,8 +38,8 @@ func TestE2E_Expiry_WebhookExpiresBooking(t *testing.T) {
 	require.Equal(t, availableBefore-2, env.availableSeats(t, eventID, tt.ID),
 		"reserved seats are held")
 
-	sessionID := env.payBooking(t, cust, bookingID)
-	env.deliverWebhook(t, "payment_session.expired", bookingID, sessionID)
+	env.payBooking(t, cust, bookingID)
+	env.expireSessionViaGateway(t, bookingID)
 
 	env.waitPaymentStatus(t, cust, bookingID, "expired", txnTimeout)
 	env.waitBookingStatus(t, cust, bookingID, "expired", settleTimeout)
@@ -70,7 +71,7 @@ func TestE2E_Webhook_SessionMismatchIgnored(t *testing.T) {
 	// so wait for it to land before asserting its state.
 	env.waitPaymentStatus(t, cust, bookingID, "initiated", txnTimeout)
 
-	status := env.deliverWebhook(t, "payment_session.completed", bookingID, "ps-mock-some-other-booking")
+	status := env.deliverWebhook(t, "payment_session.completed", bookingID, "ps-fake-some-other-booking")
 	assert.Equal(t, http.StatusOK, status, "mismatched delivery is acknowledged, not retried")
 
 	assert.Equal(t, "initiated", env.paymentStatus(t, cust, bookingID),

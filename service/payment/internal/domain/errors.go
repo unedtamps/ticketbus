@@ -16,9 +16,6 @@ var (
 	ErrGatewayUnavailable = errors.New("payment gateway unavailable")
 	// ErrNoRows is returned by repositories when no row matches.
 	ErrNoRows = pgx.ErrNoRows
-	// ErrPayoutNotDispatched means the payout attempt exists but has not been
-	// sent to the gateway yet, so it has no gateway reference to confirm.
-	ErrPayoutNotDispatched = errors.New("payout not dispatched")
 	// ErrRefundBlockedByPayout rejects an automatic refund when the transaction
 	// is already part of a pending or paid-out organizer payout. Paying both
 	// sides would double-spend the same transaction.

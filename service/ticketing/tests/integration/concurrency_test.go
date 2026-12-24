@@ -16,7 +16,7 @@ import (
 // same seats converge to at most one success.
 func TestConcurrency_DuplicateReservation(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 	ttID := ttIDs[0]
 

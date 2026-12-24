@@ -65,8 +65,9 @@ func main() {
 	eventStatusRepo := eventpostgres.NewEventStatusRepo(pool)
 	seatCounter := eventpostgres.NewSeatCounter(pool)
 	seatReader := eventpostgres.NewSeatReader(pool)
-	// Event photos live in S3-compatible object storage (Cloudflare R2 in
-	// production); the client is offline until the first upload.
+	// Event photos and payout proof live in S3-compatible object storage
+	// (Cloudflare R2 in production; fake-s3 in E2E). The client is offline
+	// until the first upload.
 	images, err := s3.New(s3.Config{
 		Endpoint:  cfg.S3Endpoint,
 		Secure:    cfg.S3Secure,
@@ -140,6 +141,9 @@ func main() {
 		seatCounter,
 		outboxStore,
 		images,
+	).WithPayoutPolicy(
+		time.Duration(cfg.PayoutHoldWindowSec)*time.Second,
+		cfg.HighPayoutThresholdRupiah,
 	)
 
 	ctx, cancel := context.WithCancel(context.Background())

@@ -135,6 +135,16 @@ func (env *TestEnv) outboxInitiateCount(t *testing.T, bookingID string) int {
 	return n
 }
 
+// outboxCount returns how many outbox rows exist for a topic and key. The
+// worker only marks rows delivered, so the count stays stable after delivery.
+func (env *TestEnv) outboxCount(t *testing.T, topic, key string) int {
+	t.Helper()
+	var n int
+	require.NoError(t, env.pool.QueryRow(context.Background(),
+		`SELECT COUNT(*) FROM outbox WHERE topic = $1 AND key = $2`, topic, key).Scan(&n))
+	return n
+}
+
 // requirePaymentInitiated waits for the REST dispatcher to hand the booking to
 // (fake) payment. Delivery is asynchronous (outbox poll → REST call).
 func (env *TestEnv) requirePaymentInitiated(t *testing.T, bookingID string) {
@@ -159,6 +169,7 @@ type eventDetailResp struct {
 		ID       string `json:"id"`
 		Title    string `json:"title"`
 		ImageURL string `json:"image_url"`
+		Status   string `json:"status"`
 	} `json:"event"`
 	TicketTypes []struct {
 		ID          string `json:"id"`
@@ -194,25 +205,42 @@ func decodeDataPayload(respBody []byte, target interface{}) error {
 	return json.Unmarshal(envelope.Data, target)
 }
 
-// createEventRaw creates a pending event as the given organizer.
+// defaultTicketTypes is the ticket mix the fixture events are created with.
+func defaultTicketTypes() []map[string]interface{} {
+	return []map[string]interface{}{
+		{"name": "VIP", "price_rupiah": 10000, "quantity": 20, "max_per_order": 5},
+		{"name": "GA", "price_rupiah": 5000, "quantity": 80, "max_per_order": 10},
+	}
+}
+
+// createEventRaw creates a published event as the given organizer. Events are
+// live the moment they are created: there is no approval step, and their seats
+// are already initialised when the response comes back.
 func createEventRaw(t *testing.T, env *TestEnv, organizer actor) eventResp {
 	t.Helper()
 	// Reservations require a started event, so the window opens an hour ago.
-	future := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	futureEnd := time.Now().Add(30*24*time.Hour + 3*time.Hour).Format(time.RFC3339)
+	start := time.Now().Add(-time.Hour)
+	end := time.Now().Add(30*24*time.Hour + 3*time.Hour)
+	return createEventRawWith(t, env, organizer, "Integration E2E Event", start, end, defaultTicketTypes())
+}
 
+// createEventRawWith creates a published event with an explicit window and
+// ticket mix, for tests that need a custom price or duration.
+func createEventRawWith(
+	t *testing.T, env *TestEnv, organizer actor,
+	title string, startAt, endAt time.Time,
+	ticketTypes []map[string]interface{},
+) eventResp {
+	t.Helper()
 	resp, body, err := doJSON(http.MethodPost, env.apiURL+"/api/events", map[string]interface{}{
-		"title":          "Integration E2E Event",
+		"title":          title,
 		"description":    "End-to-end test event",
 		"venue_name":     "Test Stadium",
 		"venue_address":  "123 Test St",
 		"venue_capacity": 100,
-		"start_at":       future,
-		"end_at":         futureEnd,
-		"ticket_types": []map[string]interface{}{
-			{"name": "VIP", "price_rupiah": 10000, "quantity": 20, "max_per_order": 5},
-			{"name": "GA", "price_rupiah": 5000, "quantity": 80, "max_per_order": 10},
-		},
+		"start_at":       startAt.Format(time.RFC3339),
+		"end_at":         endAt.Format(time.RFC3339),
+		"ticket_types":   ticketTypes,
 	}, organizer.headers)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusCreated, resp.StatusCode, "create event: %s", body)
@@ -222,34 +250,43 @@ func createEventRaw(t *testing.T, env *TestEnv, organizer actor) eventResp {
 	return ev
 }
 
-// setupApprovedEvent creates an event, approves it, and waits for its seats to
-// be initialised. Returns the event id, its ticket type ids, and the organizer
-// that owns it — cancellation can only be performed by that owner.
-func setupApprovedEvent(t *testing.T, env *TestEnv) (eventID string, ticketTypeIDs []string, organizer actor) {
+// eventDetail reads the public event detail (ticket types with live seats).
+func (env *TestEnv) eventDetail(t *testing.T, eventID string) eventDetailResp {
+	t.Helper()
+	resp, body, err := doJSON(http.MethodGet, env.apiURL+"/api/events/"+eventID, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode, "event detail: %s", body)
+	var detail eventDetailResp
+	require.NoError(t, decodeDataPayload(body, &detail), "decode event detail: %s", body)
+	return detail
+}
+
+// setupPublishedEvent creates an event owned by a fresh organizer. Events are
+// published on create, so the seats must be available immediately. Returns the
+// event id, its ticket type ids, and the organizer that owns it.
+func setupPublishedEvent(t *testing.T, env *TestEnv) (eventID string, ticketTypeIDs []string, organizer actor) {
+	t.Helper()
+	organizer = newEO()
+	eventID, ticketTypeIDs = setupPublishedEventFor(t, env, organizer)
+	return eventID, ticketTypeIDs, organizer
+}
+
+// setupPublishedEventFor is setupPublishedEvent for an existing organizer.
+func setupPublishedEventFor(t *testing.T, env *TestEnv, organizer actor) (eventID string, ticketTypeIDs []string) {
 	t.Helper()
 
-	organizer = newEO()
 	ev := createEventRaw(t, env, organizer)
-	eventID = ev.ID
+	require.Equal(t, "published", ev.Status, "an event is published on create")
 
-	resp, body, err := doJSON(http.MethodPost, env.apiURL+"/api/events/"+eventID+"/approve", nil, adminActor().headers)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, resp.StatusCode, "approve: %s", body)
-
-	cust := newCustomer()
-	var detail eventDetailResp
-	pollFor(t, 15*time.Second, 500*time.Millisecond, func() bool {
-		_, b, _ := doJSON(http.MethodGet, env.apiURL+"/api/events/"+eventID, nil, cust.headers)
-		if decodeDataPayload(b, &detail) != nil {
-			return false
-		}
-		return len(detail.TicketTypes) > 0 && detail.TicketTypes[0].Available > 0
-	}, "seat init after approval")
-
+	// Publishing on create seeds the seat counters in the same call, so the
+	// detail is expected to be complete on the very first read.
+	detail := env.eventDetail(t, ev.ID)
+	require.NotEmpty(t, detail.TicketTypes, "event must expose its ticket types")
 	for _, tt := range detail.TicketTypes {
+		require.Greater(t, tt.Available, 0, "seats for %s must be initialized on create", tt.Name)
 		ticketTypeIDs = append(ticketTypeIDs, tt.ID)
 	}
-	return eventID, ticketTypeIDs, organizer
+	return ev.ID, ticketTypeIDs
 }
 
 // ticketPrice reads the authoritative price so reserve payloads never hardcode
@@ -287,6 +324,22 @@ func (env *TestEnv) reserveWithKey(t *testing.T, cust actor, eventID, ttID strin
 	var rr reserveResp
 	_ = json.Unmarshal(body, &rr)
 	return resp, body, rr
+}
+
+// bookAndConfirm reserves qty tickets for the customer and drives the booking to
+// confirmed by publishing payment.completed, as the payment service would. It
+// returns the booking id.
+func (env *TestEnv) bookAndConfirm(t *testing.T, cust actor, eventID, ttID string, qty int) string {
+	t.Helper()
+	resp, body, rr := env.reserve(t, cust, eventID, ttID, qty, env.ticketPrice(t, ttID))
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "reserve: %s", body)
+	require.NotEmpty(t, rr.Data.BookingID, "reserve body: %s", body)
+
+	env.emitPaymentCompleted(t, uuid.NewString(), rr.Data.BookingID, eventID, cust.id)
+	pollFor(t, 30*time.Second, 200*time.Millisecond, func() bool {
+		return env.bookingStatus(t, rr.Data.BookingID) == "confirmed"
+	}, "booking confirmed")
+	return rr.Data.BookingID
 }
 
 // emitPaymentCompleted publishes payment.completed the way the payment service
@@ -352,4 +405,42 @@ func (env *TestEnv) availableSeats(t *testing.T, ttID string) int {
 	require.NoError(t, env.pool.QueryRow(
 		context.Background(), `SELECT available_seat FROM ticket_types WHERE id = $1`, ttID).Scan(&n))
 	return n
+}
+
+// endEvent moves the event's end time an hour into the past: well outside the
+// 2s hold window configured for the suite.
+func (env *TestEnv) endEvent(t *testing.T, eventID string) {
+	t.Helper()
+	env.endEventAgo(t, eventID, time.Hour)
+}
+
+// endEventAgo moves the event's end time the given duration into the past so
+// tests can sit inside (ago < hold window) or outside it.
+func (env *TestEnv) endEventAgo(t *testing.T, eventID string, ago time.Duration) {
+	t.Helper()
+	_, err := env.pool.Exec(context.Background(),
+		`UPDATE events SET end_at = NOW() - make_interval(secs => $2) WHERE id = $1`,
+		eventID, ago.Seconds())
+	require.NoError(t, err)
+}
+
+// emitPayoutCompleted publishes payout.completed the way the payment service
+// does after the gateway settles a payout.
+func (env *TestEnv) emitPayoutCompleted(
+	t *testing.T, eventID string, attempt int, status string, amount int64, providerRef string,
+) {
+	t.Helper()
+	require.NoError(t, env.infra.Producer.Produce(
+		context.Background(),
+		dto.TopicPayoutCompleted,
+		eventID,
+		dto.PayoutCompleted{
+			EventID:      eventID,
+			Attempt:      attempt,
+			Status:       status,
+			AmountRupiah: amount,
+			ProviderRef:  providerRef,
+			At:           time.Now(),
+		},
+	))
 }

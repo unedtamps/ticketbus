@@ -34,6 +34,13 @@ type Config struct {
 	// undelivered payment.initiate outbox rows. Defaults to 200ms.
 	RestDispatchPollMs int `env:"REST_DISPATCH_POLL_MS" envDefault:"200"`
 
+	// Post-event payout policy. PayoutHoldWindowSec is how long buyers may file
+	// complaints after an event ends; the payout gate stays closed until it
+	// passes (default 48h). HighPayoutThresholdRupiah is the collectable amount
+	// that routes a payout to admin review; 0 disables that trigger.
+	PayoutHoldWindowSec       int   `env:"PAYOUT_HOLD_WINDOW_SEC" envDefault:"172800"`
+	HighPayoutThresholdRupiah int64 `env:"HIGH_PAYOUT_THRESHOLD_RUPIAH" envDefault:"10000000"`
+
 	// Object storage (S3-compatible; Cloudflare R2 in production). Event
 	// photos are uploaded server-side and served through the bucket's public
 	// base URL (R2.dev subdomain or a custom domain).
@@ -62,6 +69,12 @@ func (c *Config) Validate() error {
 	}
 	if c.PaymentTimeoutSec <= 0 {
 		return fmt.Errorf("PAYMENT_TIMEOUT_SEC must be > 0, got %d", c.PaymentTimeoutSec)
+	}
+	if c.PayoutHoldWindowSec < 0 {
+		return fmt.Errorf("PAYOUT_HOLD_WINDOW_SEC must be >= 0, got %d", c.PayoutHoldWindowSec)
+	}
+	if c.HighPayoutThresholdRupiah < 0 {
+		return fmt.Errorf("HIGH_PAYOUT_THRESHOLD_RUPIAH must be >= 0, got %d", c.HighPayoutThresholdRupiah)
 	}
 	return nil
 }

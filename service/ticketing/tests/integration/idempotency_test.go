@@ -15,7 +15,7 @@ import (
 
 func TestBooking_Reserve_MissingIdempotencyKey(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 
 	resp, body, err := doJSON(http.MethodPost, env.apiURL+"/api/bookings/reserve", map[string]interface{}{
@@ -31,7 +31,7 @@ func TestBooking_Reserve_MissingIdempotencyKey(t *testing.T) {
 
 func TestBooking_Reserve_IdempotentReplay(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 	price := env.ticketPrice(t, ttIDs[0])
 	key := fmt.Sprintf("itest-%d", time.Now().UnixNano())
@@ -60,7 +60,7 @@ func TestBooking_Reserve_IdempotentReplay(t *testing.T) {
 
 func TestBooking_Reserve_IdempotentDifferentBody_Conflict(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 	price := env.ticketPrice(t, ttIDs[0])
 	key := fmt.Sprintf("itest-conflict-%d", time.Now().UnixNano())
@@ -82,7 +82,7 @@ func TestBooking_Reserve_IdempotentDifferentBody_Conflict(t *testing.T) {
 
 func TestBooking_Reserve_IdempotentDifferentUserIsIndependent(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	firstCust := newCustomer()
 	secondCust := newCustomer()
 	price := env.ticketPrice(t, ttIDs[0])
@@ -99,7 +99,7 @@ func TestBooking_Reserve_IdempotentDifferentUserIsIndependent(t *testing.T) {
 
 func TestBooking_Reserve_IdempotentInvalidKey(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 
 	resp, body, _ := env.reserveWithKey(t, cust, eventID, ttIDs[0], 1, env.ticketPrice(t, ttIDs[0]), "short")
@@ -109,7 +109,7 @@ func TestBooking_Reserve_IdempotentInvalidKey(t *testing.T) {
 
 func TestBooking_Reserve_IdempotentReplayAfterExpiry(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 	price := env.ticketPrice(t, ttIDs[0])
 	key := fmt.Sprintf("itest-expired-%d", time.Now().UnixNano())

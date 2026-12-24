@@ -22,15 +22,20 @@ func NewEventRepo(pool *pgxpool.Pool) *EventRepo {
 
 // CreateEvent inserts a new event.
 func (r *EventRepo) CreateEvent(ctx context.Context, event *domain.Event) error {
+	category := event.Category
+	if category == "" {
+		category = domain.DefaultEventCategory
+	}
 	_, err := r.pool.Exec(
 		ctx,
 		`
-		INSERT INTO events (id, organizer_id, title, description, venue_name, venue_address, venue_capacity, start_at, end_at, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		INSERT INTO events (id, organizer_id, title, description, category, venue_name, venue_address, venue_capacity, start_at, end_at, status)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 		event.ID,
 		event.OrganizerID,
 		event.Title,
 		event.Description,
+		category,
 		event.VenueName,
 		event.VenueAddress,
 		event.VenueCapacity,
@@ -43,13 +48,18 @@ func (r *EventRepo) CreateEvent(ctx context.Context, event *domain.Event) error 
 
 // UpdateEvent updates an existing event.
 func (r *EventRepo) UpdateEvent(ctx context.Context, event *domain.Event) error {
+	category := event.Category
+	if category == "" {
+		category = domain.DefaultEventCategory
+	}
 	_, err := r.pool.Exec(
 		ctx,
 		`
-		UPDATE events SET title=$1, description=$2, start_at=$3, end_at=$4, status=$5, reviewed_by=$6, reviewed_at=$7, updated_at=$8
-		WHERE id=$9`,
+		UPDATE events SET title=$1, description=$2, category=$3, start_at=$4, end_at=$5, status=$6, reviewed_by=$7, reviewed_at=$8, updated_at=$9
+		WHERE id=$10`,
 		event.Title,
 		event.Description,
+		category,
 		event.StartAt,
 		event.EndAt,
 		string(event.Status),
@@ -97,9 +107,9 @@ func (r *EventRepo) FindEventByID(ctx context.Context, id string) (*domain.Event
 	var e domain.Event
 	var status string
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, organizer_id, title, description, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, reviewed_by, reviewed_at, created_at, updated_at
+		SELECT id, organizer_id, title, description, category, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, reviewed_by, reviewed_at, created_at, updated_at
 		FROM events WHERE id=$1`, id).
-		Scan(&e.ID, &e.OrganizerID, &e.Title, &e.Description, &e.ImageKey, &e.VenueName, &e.VenueAddress, &e.VenueCapacity, &e.StartAt, &e.EndAt, &status, &e.ReviewedBy, &e.ReviewedAt, &e.CreatedAt, &e.UpdatedAt)
+		Scan(&e.ID, &e.OrganizerID, &e.Title, &e.Description, &e.Category, &e.ImageKey, &e.VenueName, &e.VenueAddress, &e.VenueCapacity, &e.StartAt, &e.EndAt, &status, &e.ReviewedBy, &e.ReviewedAt, &e.CreatedAt, &e.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +131,7 @@ func (r *EventRepo) ListPublished(
 	// Only live events are listed: a not-yet-started event cannot be booked
 	// (no presale) and an ended event is over.
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, organizer_id, title, description, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
+		SELECT id, organizer_id, title, description, category, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
 		FROM events
 		WHERE status='published' AND start_at <= NOW() AND NOW() < end_at
 		ORDER BY start_at ASC LIMIT $1 OFFSET $2`, limit, offset)
@@ -139,6 +149,7 @@ func (r *EventRepo) ListPublished(
 			&e.OrganizerID,
 			&e.Title,
 			&e.Description,
+			&e.Category,
 			&e.ImageKey,
 			&e.VenueName,
 			&e.VenueAddress,
@@ -188,11 +199,12 @@ func (r *EventRepo) ListByOrganizer(
 	}
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT e.id, e.organizer_id, e.title, e.description, e.image_key, e.venue_name, e.venue_address,
+		SELECT e.id, e.organizer_id, e.title, e.description, e.category, e.image_key, e.venue_name, e.venue_address,
 		       e.venue_capacity, e.start_at, e.end_at, e.status, e.created_at, e.updated_at,
 		       COALESCE(p.status, 'none'), COALESCE(p.amount, 0),
 		       p.requested_at, p.completed_at,
-		       COALESCE(rev.confirmed, 0)
+		       COALESCE(rev.confirmed, 0),
+		       COALESCE(cmp.total, 0), COALESCE(cmp."open", 0)
 		FROM events e
 		LEFT JOIN LATERAL (
 			SELECT
@@ -215,6 +227,15 @@ func (r *EventRepo) ListByOrganizer(
 			JOIN booking_items bi ON bi.booking_id = b.id
 			WHERE b.event_id = e.id AND b.status = 'confirmed'
 		) rev ON TRUE
+		-- Buyer complaint counts so the organizer sees them from My Events.
+		-- Indexed by idx_event_complaints_event_status.
+		LEFT JOIN LATERAL (
+			SELECT
+				COUNT(*) AS total,
+				COUNT(*) FILTER (WHERE c.status = 'open') AS "open"
+			FROM event_complaints c
+			WHERE c.event_id = e.id
+		) cmp ON TRUE
 		WHERE e.organizer_id = $1 `+seek+`
 		ORDER BY e.created_at DESC, e.id DESC
 		LIMIT `+limitArg, r.organizerArgs(organizerID, limit, cursor)...)
@@ -232,6 +253,7 @@ func (r *EventRepo) ListByOrganizer(
 			&e.OrganizerID,
 			&e.Title,
 			&e.Description,
+			&e.Category,
 			&e.ImageKey,
 			&e.VenueName,
 			&e.VenueAddress,
@@ -246,6 +268,8 @@ func (r *EventRepo) ListByOrganizer(
 			&e.PayoutRequestedAt,
 			&e.PayoutCompletedAt,
 			&e.ConfirmedRevenueRupiah,
+			&e.ComplaintsCount,
+			&e.OpenComplaintsCount,
 		); err != nil {
 			return nil, err
 		}
@@ -310,48 +334,6 @@ func (r *EventRepo) OrganizerSummary(
 	return &s, nil
 }
 
-// ListPending returns pending events with pagination.
-func (r *EventRepo) ListPending(
-	ctx context.Context,
-	limit, offset int,
-) ([]domain.Event, int, error) {
-	var total int
-	r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM events WHERE status='pending'`).Scan(&total)
-
-	rows, err := r.pool.Query(ctx, `
-		SELECT id, organizer_id, title, description, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
-		FROM events WHERE status='pending' ORDER BY created_at ASC LIMIT $1 OFFSET $2`, limit, offset)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	var events []domain.Event
-	for rows.Next() {
-		var e domain.Event
-		var status string
-		if err := rows.Scan(
-			&e.ID,
-			&e.OrganizerID,
-			&e.Title,
-			&e.Description,
-			&e.ImageKey,
-			&e.VenueName,
-			&e.VenueAddress,
-			&e.VenueCapacity,
-			&e.StartAt,
-			&e.EndAt,
-			&status,
-			&e.CreatedAt,
-			&e.UpdatedAt,
-		); err != nil {
-			return nil, 0, err
-		}
-		e.Status = sdomain.EventStatus(status)
-		events = append(events, e)
-	}
-	return events, total, nil
-}
-
 // FindAll returns events filtered by status (admin). If status is empty, returns all events.
 func (r *EventRepo) FindAll(
 	ctx context.Context,
@@ -363,7 +345,7 @@ func (r *EventRepo) FindAll(
 		Scan(&total)
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, organizer_id, title, description, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
+		SELECT id, organizer_id, title, description, category, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
 		FROM events WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT $2 OFFSET $3`, status, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -378,6 +360,7 @@ func (r *EventRepo) FindAll(
 			&e.OrganizerID,
 			&e.Title,
 			&e.Description,
+			&e.Category,
 			&e.ImageKey,
 			&e.VenueName,
 			&e.VenueAddress,

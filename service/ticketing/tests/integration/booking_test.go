@@ -16,7 +16,7 @@ import (
 
 func TestBooking_Reserve_Succeeds(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 
 	resp, body, rr := env.reserve(t, cust, eventID, ttIDs[0], 1, env.ticketPrice(t, ttIDs[0]))
@@ -34,7 +34,7 @@ func TestBooking_Reserve_Succeeds(t *testing.T) {
 
 func TestBooking_Reserve_WrongPrice_400(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 
 	resp, body, _ := env.reserve(t, cust, eventID, ttIDs[0], 1, 1)
@@ -45,7 +45,7 @@ func TestBooking_Reserve_WrongPrice_400(t *testing.T) {
 
 func TestBooking_Reserve_OverReserve_Conflict(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 
 	resp, body, _ := env.reserve(t, cust, eventID, ttIDs[0], 9999, env.ticketPrice(t, ttIDs[0]))
@@ -54,7 +54,7 @@ func TestBooking_Reserve_OverReserve_Conflict(t *testing.T) {
 
 func TestBooking_Reserve_CannotBeCancelled(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 
 	_, _, rr := env.reserve(t, cust, eventID, ttIDs[0], 1, env.ticketPrice(t, ttIDs[0]))
@@ -72,7 +72,7 @@ func TestBooking_Reserve_CannotBeCancelled(t *testing.T) {
 // not change the outcome.
 func TestBooking_Confirm_OnPaymentCompleted(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 
 	resp, body, rr := env.reserve(t, cust, eventID, ttIDs[0], 2, env.ticketPrice(t, ttIDs[0]))
@@ -103,7 +103,7 @@ func TestBooking_Confirm_OnPaymentCompleted(t *testing.T) {
 // reservation and returns its seats to the pool.
 func TestBooking_Expiry_ReleasesSeats(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 	ttID := ttIDs[0]
 
@@ -130,7 +130,7 @@ func TestBooking_Expiry_ReleasesSeats(t *testing.T) {
 // cancels its bookings, and that re-delivering event.cancelled changes nothing.
 func TestBooking_CancelCascade_Idempotent(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, eo := setupApprovedEvent(t, env)
+	eventID, ttIDs, eo := setupPublishedEvent(t, env)
 	cust := newCustomer()
 
 	_, body, rr := env.reserve(t, cust, eventID, ttIDs[0], 1, env.ticketPrice(t, ttIDs[0]))

@@ -15,8 +15,6 @@ package integration
 
 import (
 	"context"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -28,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	sdomain "github.com/unedtamps/ticketbus/pkg/dto"
+	"github.com/unedtamps/ticketbus/pkg/fakes3"
 	sharedkafka "github.com/unedtamps/ticketbus/pkg/kafka"
 	"github.com/unedtamps/ticketbus/pkg/log"
 	"github.com/unedtamps/ticketbus/pkg/outbox"
@@ -116,7 +115,11 @@ func startContainers() *TestEnv {
 	if err != nil {
 		panic("fake s3 client: " + err.Error())
 	}
-	eventSvc := eventpkg.NewEventService(eventRepo, seatReader, seatCounter, ticketingOutbox, s3Client)
+	// A 2s hold window keeps the buyer complaint window testable without
+	// waiting 48h, and the 100k threshold lets tests exercise the high-amount
+	// trigger with a handful of tickets.
+	eventSvc := eventpkg.NewEventService(eventRepo, seatReader, seatCounter, ticketingOutbox, s3Client).
+		WithPayoutPolicy(2*time.Second, 100000)
 
 	router := chi.NewRouter()
 	ticketinghandler.NewEventHandler(eventSvc, s3Client).Routes(router)
@@ -153,48 +156,32 @@ func startContainers() *TestEnv {
 	}
 }
 
-// fakeS3Store stands in for any S3-compatible store: it accepts every PUT and
-// keeps the bytes in memory, so pkg/s3 (minio-go, SigV4 signing included) is
-// exercised for real without touching Cloudflare.
+// fakeS3Store wraps pkg/fakes3 behind an httptest.Server so pkg/s3
+// (minio-go, SigV4 signing included) is exercised for real without touching R2.
 type fakeS3Store struct {
 	url      string
 	endpoint string
 	srv      *httptest.Server
-	mu       sync.Mutex
-	objects  map[string][]byte
+	server   *fakes3.Server
 }
 
 func (f *fakeS3Store) get(key string) []byte {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.objects[key]
+	obj, ok := f.server.Get(key)
+	if !ok {
+		return nil
+	}
+	return obj.Body
 }
 
 func newFakeS3() *fakeS3Store {
-	store := &fakeS3Store{objects: map[string][]byte{}}
-	store.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// PutObject targets /{bucket}/{key}; any other call (e.g. bucket
-		// location) is answered with an empty success so the client proceeds.
-		if r.Method != http.MethodPut {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		key := strings.TrimPrefix(r.URL.Path, "/")
-		store.mu.Lock()
-		store.objects[key] = body
-		store.mu.Unlock()
-		w.Header().Set("ETag", `"fake"`)
-		w.WriteHeader(http.StatusOK)
-	}))
-	endpoint := strings.TrimPrefix(store.srv.URL, "http://")
-	store.url = store.srv.URL
-	store.endpoint = endpoint
-	return store
+	server := fakes3.NewServer()
+	srv := httptest.NewServer(server.Handler())
+	return &fakeS3Store{
+		url:      srv.URL,
+		endpoint: strings.TrimPrefix(srv.URL, "http://"),
+		srv:      srv,
+		server:   server,
+	}
 }
 
 func getTestEnv() *TestEnv {
@@ -205,5 +192,6 @@ func getTestEnv() *TestEnv {
 func (env *TestEnv) cleanup() {
 	env.cancel()
 	env.srv.Close()
+	env.fakeS3.srv.Close()
 	env.infra.Close(context.Background())
 }

@@ -25,7 +25,57 @@ func newEventService(
 	seatReader domain.SeatReader,
 ) *event.EventService {
 	t.Helper()
-	return event.NewEventService(repo, seatReader, nil, outbox.NoopStore{}, mocks.NewMockImageStorage(t))
+	return newEventServiceWithImages(t, repo, seatReader, mocks.NewMockImageStorage(t))
+}
+
+// newEventServiceWithImages builds a service with a caller-provided image store.
+func newEventServiceWithImages(
+	t testing.TB,
+	repo domain.EventRepository,
+	seatReader domain.SeatReader,
+	images domain.ImageStorage,
+) *event.EventService {
+	t.Helper()
+	return event.NewEventService(repo, seatReader, nil, outbox.NoopStore{}, images).
+		WithPayoutPolicy(0, 10_000_000)
+}
+
+// eventServiceWithHold builds a service with an explicit post-event complaint
+// window, so hold-window behaviour can be tested without waiting.
+func eventServiceWithHold(
+	t testing.TB,
+	repo domain.EventRepository,
+	seatReader domain.SeatReader,
+	hold time.Duration,
+) *event.EventService {
+	t.Helper()
+	return event.NewEventService(repo, seatReader, nil, outbox.NoopStore{}, mocks.NewMockImageStorage(t)).
+		WithPayoutPolicy(hold, 10_000_000)
+}
+
+// TestCreateEvent_SeedsSeatState proves instant publishing: the seat counters
+// are initialized and priced in the same call that creates the event (approval
+// used to do this).
+func TestCreateEvent_SeedsSeatState(t *testing.T) {
+	repo := mocks.NewMockEventRepository(t)
+	seatReader := mocks.NewMockSeatReader(t)
+	seats := mocks.NewMockSeatCounter(t)
+	ctx := context.Background()
+	start := time.Now().Add(24 * time.Hour)
+	ticketTypes := []domain.TicketType{
+		*fixtures.NewTestTicketType(fixtures.WithTicketTypeName("VIP"), fixtures.WithTicketTypeQuantity(10), fixtures.WithTicketTypePrice(10000)),
+	}
+	repo.EXPECT().CreateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
+	repo.EXPECT().CreateTicketTypes(ctx, mock.Anything).Return(nil)
+	seats.On("Init", ctx, mock.AnythingOfType("string"), mock.AnythingOfType("string"), 10).Return(nil)
+	seats.On("SetPrice", ctx, mock.AnythingOfType("string"), mock.AnythingOfType("string"), 10000).Return(nil)
+
+	svc := event.NewEventService(repo, seatReader, seats, outbox.NoopStore{}, mocks.NewMockImageStorage(t)).
+		WithPayoutPolicy(0, 10_000_000)
+	ev, err := svc.CreateEvent(ctx, "org-1", "Festival", "desc", "", "Venue", "Addr", 100,
+		start, start.Add(3*time.Hour), ticketTypes)
+	require.NoError(t, err)
+	assert.Equal(t, sdomain.EventStatusPublished, ev.Status)
 }
 
 func TestCreateEvent_Success(t *testing.T) {
@@ -40,9 +90,9 @@ func TestCreateEvent_Success(t *testing.T) {
 	repo.EXPECT().CreateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
 	repo.EXPECT().CreateTicketTypes(ctx, mock.Anything).Return(nil)
 	svc := newEventService(t, repo, seatReader)
-	event, err := svc.CreateEvent(ctx, "org-1", "Festival", "desc", "Venue", "Addr", 100, start, start.Add(3*time.Hour), ticketTypes)
+	event, err := svc.CreateEvent(ctx, "org-1", "Festival", "desc", "", "Venue", "Addr", 100, start, start.Add(3*time.Hour), ticketTypes)
 	require.NoError(t, err)
-	assert.Equal(t, sdomain.EventStatusPending, event.Status)
+	assert.Equal(t, sdomain.EventStatusPublished, event.Status)
 	assert.NotEmpty(t, event.ID)
 }
 
@@ -55,7 +105,7 @@ func TestCreateEvent_EndBeforeStart(t *testing.T) {
 		*fixtures.NewTestTicketType(fixtures.WithTicketTypeName("VIP"), fixtures.WithTicketTypeQuantity(10), fixtures.WithTicketTypePrice(10000)),
 	}
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.CreateEvent(ctx, "org-1", "Festival", "desc", "Venue", "Addr", 100,
+	_, err := svc.CreateEvent(ctx, "org-1", "Festival", "desc", "", "Venue", "Addr", 100,
 		start, start.Add(-time.Hour), ticketTypes)
 	assert.ErrorIs(t, err, domain.ErrEventInvalidWindow)
 }
@@ -69,7 +119,7 @@ func TestCreateEvent_EndEqualStart(t *testing.T) {
 		*fixtures.NewTestTicketType(fixtures.WithTicketTypeName("VIP"), fixtures.WithTicketTypeQuantity(10), fixtures.WithTicketTypePrice(10000)),
 	}
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.CreateEvent(ctx, "org-1", "Festival", "desc", "Venue", "Addr", 100,
+	_, err := svc.CreateEvent(ctx, "org-1", "Festival", "desc", "", "Venue", "Addr", 100,
 		start, start, ticketTypes)
 	assert.ErrorIs(t, err, domain.ErrEventInvalidWindow)
 }
@@ -82,7 +132,7 @@ func TestUpdateEvent_EndBeforeStart(t *testing.T) {
 	start := time.Now().Add(24 * time.Hour)
 	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", start, start.Add(-time.Hour))
+	_, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", "", start, start.Add(-time.Hour))
 	assert.ErrorIs(t, err, domain.ErrEventInvalidWindow)
 }
 
@@ -92,7 +142,7 @@ func TestCreateEvent_EmptyTicketTypes(t *testing.T) {
 	ctx := context.Background()
 	start := time.Now().Add(24 * time.Hour)
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.CreateEvent(ctx, "org-1", "E", "d", "V", "A", 100, start, start.Add(time.Hour), nil)
+	_, err := svc.CreateEvent(ctx, "org-1", "E", "d", "", "V", "A", 100, start, start.Add(time.Hour), nil)
 	assert.ErrorIs(t, err, domain.ErrTicketTypesEmpty)
 }
 
@@ -106,7 +156,7 @@ func TestCreateEvent_CapacityExceeded(t *testing.T) {
 		*fixtures.NewTestTicketType(fixtures.WithTicketTypeQuantity(50)),
 	}
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.CreateEvent(ctx, "org-1", "E", "d", "V", "A", 100, start, start.Add(time.Hour), types)
+	_, err := svc.CreateEvent(ctx, "org-1", "E", "d", "", "V", "A", 100, start, start.Add(time.Hour), types)
 	assert.ErrorIs(t, err, domain.ErrCapacityExceeded)
 }
 
@@ -118,7 +168,7 @@ func TestCreateEvent_EventInsertFails(t *testing.T) {
 	types := []domain.TicketType{*fixtures.NewTestTicketType(fixtures.WithTicketTypeName("GA"), fixtures.WithTicketTypeQuantity(10))}
 	repo.EXPECT().CreateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(errors.New("db error"))
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.CreateEvent(ctx, "org-1", "E", "d", "V", "A", 100, start, start.Add(time.Hour), types)
+	_, err := svc.CreateEvent(ctx, "org-1", "E", "d", "", "V", "A", 100, start, start.Add(time.Hour), types)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "db error")
 }
@@ -132,7 +182,7 @@ func TestCreateEvent_TicketTypesInsertFails(t *testing.T) {
 	repo.EXPECT().CreateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
 	repo.EXPECT().CreateTicketTypes(ctx, mock.Anything).Return(errors.New("ticket insert error"))
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.CreateEvent(ctx, "org-1", "E", "d", "V", "A", 100, start, start.Add(time.Hour), types)
+	_, err := svc.CreateEvent(ctx, "org-1", "E", "d", "", "V", "A", 100, start, start.Add(time.Hour), types)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ticket insert error")
 }
@@ -146,21 +196,23 @@ func TestUpdateEvent_Success_Draft(t *testing.T) {
 	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
 	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
 	svc := newEventService(t, repo, seatReader)
-	updated, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", start, start.Add(time.Hour))
+	updated, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", "", start, start.Add(time.Hour))
 	require.NoError(t, err)
 	assert.Equal(t, "New", updated.Title)
 }
 
-func TestUpdateEvent_Success_Pending(t *testing.T) {
+// A published event is editable until it starts: with no approval step, the
+// organizer still needs to fix a typo before the doors open.
+func TestUpdateEvent_Success_PublishedNotStarted(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
 	ctx := context.Background()
-	event := fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPending), fixtures.WithEventOrganizerID("org-1"))
+	event := fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPublished), fixtures.WithEventOrganizerID("org-1"))
 	start := time.Now().Add(24 * time.Hour)
 	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
 	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
 	svc := newEventService(t, repo, seatReader)
-	updated, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", start, start.Add(time.Hour))
+	updated, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", "", start, start.Add(time.Hour))
 	require.NoError(t, err)
 	assert.Equal(t, "New", updated.Title)
 }
@@ -172,7 +224,7 @@ func TestUpdateEvent_NotFound(t *testing.T) {
 	start := time.Now().Add(24 * time.Hour)
 	repo.EXPECT().FindEventByID(ctx, "bad-id").Return(nil, pgx.ErrNoRows)
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.UpdateEvent(ctx, "bad-id", "org-1", "T", "d", start, start.Add(time.Hour))
+	_, err := svc.UpdateEvent(ctx, "bad-id", "org-1", "T", "d", "", start, start.Add(time.Hour))
 	assert.ErrorIs(t, err, domain.ErrEventNotFound)
 }
 
@@ -184,19 +236,27 @@ func TestUpdateEvent_NotOwner(t *testing.T) {
 	start := time.Now().Add(24 * time.Hour)
 	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.UpdateEvent(ctx, event.ID, "org-imposter", "T", "d", start, start.Add(time.Hour))
+	_, err := svc.UpdateEvent(ctx, event.ID, "org-imposter", "T", "d", "", start, start.Add(time.Hour))
 	assert.ErrorIs(t, err, domain.ErrNotEventOwner)
 }
 
-func TestUpdateEvent_NotEditable_Published(t *testing.T) {
+// Once the event has started its fields are frozen: buyers may already be
+// holding tickets for the published window.
+func TestUpdateEvent_NotEditable_PublishedStarted(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
 	ctx := context.Background()
-	event := fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPublished), fixtures.WithEventOrganizerID("org-1"))
+	startedAt := time.Now().Add(-time.Hour)
+	event := fixtures.NewTestEvent(
+		fixtures.WithEventStatus(sdomain.EventStatusPublished),
+		fixtures.WithEventOrganizerID("org-1"),
+		fixtures.WithEventStartAt(startedAt),
+		fixtures.WithEventEndAt(startedAt.Add(2*time.Hour)),
+	)
 	start := time.Now().Add(24 * time.Hour)
 	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.UpdateEvent(ctx, event.ID, "org-1", "T", "d", start, start.Add(time.Hour))
+	_, err := svc.UpdateEvent(ctx, event.ID, "org-1", "T", "d", "", start, start.Add(time.Hour))
 	assert.ErrorIs(t, err, domain.ErrEventNotEditable)
 }
 
@@ -209,107 +269,9 @@ func TestUpdateEvent_UpdateFails(t *testing.T) {
 	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
 	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(errors.New("update failed"))
 	svc := newEventService(t, repo, seatReader)
-	_, err := svc.UpdateEvent(ctx, event.ID, "org-1", "T", "d", start, start.Add(time.Hour))
+	_, err := svc.UpdateEvent(ctx, event.ID, "org-1", "T", "d", "", start, start.Add(time.Hour))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "update failed")
-}
-
-func TestApproveEvent_Success(t *testing.T) {
-	repo := mocks.NewMockEventRepository(t)
-	seatReader := mocks.NewMockSeatReader(t)
-	ctx := context.Background()
-	event := fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPending))
-	ticketTypes := []domain.TicketType{*fixtures.NewTestTicketType(fixtures.WithTicketTypeEventID(event.ID))}
-	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
-	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
-	repo.EXPECT().ListTicketTypesByEvent(ctx, event.ID).Return(ticketTypes, nil)
-	svc := newEventService(t, repo, seatReader)
-	approved, err := svc.ApproveEvent(ctx, event.ID, "admin-1")
-	require.NoError(t, err)
-	assert.Equal(t, sdomain.EventStatusPublished, approved.Status)
-	assert.Equal(t, "admin-1", *approved.ReviewedBy)
-}
-
-func TestApproveEvent_NotFound(t *testing.T) {
-	repo := mocks.NewMockEventRepository(t)
-	seatReader := mocks.NewMockSeatReader(t)
-	ctx := context.Background()
-	repo.EXPECT().FindEventByID(ctx, "bad-id").Return(nil, pgx.ErrNoRows)
-	svc := newEventService(t, repo, seatReader)
-	_, err := svc.ApproveEvent(ctx, "bad-id", "admin-1")
-	assert.ErrorIs(t, err, domain.ErrEventNotFound)
-}
-
-func TestApproveEvent_NotPending(t *testing.T) {
-	repo := mocks.NewMockEventRepository(t)
-	seatReader := mocks.NewMockSeatReader(t)
-	ctx := context.Background()
-	event := fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPublished))
-	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
-	svc := newEventService(t, repo, seatReader)
-	_, err := svc.ApproveEvent(ctx, event.ID, "admin-1")
-	assert.ErrorIs(t, err, domain.ErrEventNotApprovable)
-}
-
-func TestApproveEvent_UpdateFails(t *testing.T) {
-	repo := mocks.NewMockEventRepository(t)
-	seatReader := mocks.NewMockSeatReader(t)
-	ctx := context.Background()
-	event := fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPending))
-	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
-	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(errors.New("update failed"))
-	svc := newEventService(t, repo, seatReader)
-	_, err := svc.ApproveEvent(ctx, event.ID, "admin-1")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "update failed")
-}
-
-func TestApproveEvent_TicketTypesLoadFails(t *testing.T) {
-	repo := mocks.NewMockEventRepository(t)
-	seatReader := mocks.NewMockSeatReader(t)
-	ctx := context.Background()
-	event := fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPending))
-	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
-	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
-	repo.EXPECT().ListTicketTypesByEvent(ctx, event.ID).Return(nil, errors.New("load error"))
-	svc := newEventService(t, repo, seatReader)
-	_, err := svc.ApproveEvent(ctx, event.ID, "admin-1")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "load error")
-}
-
-func TestRejectEvent_Success(t *testing.T) {
-	repo := mocks.NewMockEventRepository(t)
-	seatReader := mocks.NewMockSeatReader(t)
-	ctx := context.Background()
-	event := fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPending))
-	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
-	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
-	svc := newEventService(t, repo, seatReader)
-	rejected, err := svc.RejectEvent(ctx, event.ID, "admin-1", "reason")
-	require.NoError(t, err)
-	assert.Equal(t, sdomain.EventStatusRejected, rejected.Status)
-}
-
-func TestRejectEvent_NotFound(t *testing.T) {
-	repo := mocks.NewMockEventRepository(t)
-	seatReader := mocks.NewMockSeatReader(t)
-	ctx := context.Background()
-	repo.EXPECT().FindEventByID(ctx, "bad-id").Return(nil, pgx.ErrNoRows)
-	svc := newEventService(t, repo, seatReader)
-	_, err := svc.RejectEvent(ctx, "bad-id", "admin-1", "r")
-	assert.ErrorIs(t, err, domain.ErrEventNotFound)
-}
-
-func TestRejectEvent_NotPending(t *testing.T) {
-	repo := mocks.NewMockEventRepository(t)
-	seatReader := mocks.NewMockSeatReader(t)
-	ctx := context.Background()
-	event := fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPublished))
-	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
-	svc := newEventService(t, repo, seatReader)
-	_, err := svc.RejectEvent(ctx, event.ID, "admin-1", "r")
-	assert.ErrorIs(t, err, domain.ErrEventNotApprovable)
 }
 
 func TestCancelEvent_Success(t *testing.T) {
@@ -526,15 +488,139 @@ func TestOrganizerSummary(t *testing.T) {
 	assert.Equal(t, expected, got)
 }
 
-func TestListPending(t *testing.T) {
+// TestCreateEvent_DefaultCategoryIsOther covers the compatibility contract:
+// a payload that omits category must still create an event, tagged "other".
+func TestCreateEvent_DefaultCategoryIsOther(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
 	ctx := context.Background()
-	expected := []domain.Event{*fixtures.NewTestEvent(fixtures.WithEventStatus(sdomain.EventStatusPending))}
-	repo.EXPECT().ListPending(ctx, 20, 40).Return(expected, 5, nil)
+	start := time.Now().Add(24 * time.Hour)
+	types := []domain.TicketType{*fixtures.NewTestTicketType(fixtures.WithTicketTypeQuantity(10))}
+
+	var created *domain.Event
+	repo.EXPECT().CreateEvent(ctx, mock.AnythingOfType("*domain.Event")).
+		Run(func(_ context.Context, event *domain.Event) { created = event }).
+		Return(nil)
+	repo.EXPECT().CreateTicketTypes(ctx, mock.Anything).Return(nil)
 	svc := newEventService(t, repo, seatReader)
-	events, total, err := svc.ListPending(ctx, 20, 40)
+
+	ev, err := svc.CreateEvent(ctx, "org-1", "E", "d", "", "V", "A", 100, start, start.Add(time.Hour), types)
 	require.NoError(t, err)
-	assert.Len(t, events, 1)
-	assert.Equal(t, 5, total)
+	assert.Equal(t, domain.DefaultEventCategory, ev.Category)
+	require.NotNil(t, created)
+	assert.Equal(t, domain.DefaultEventCategory, created.Category)
+}
+
+// TestCreateEvent_NormalizesCategory: the wire value is trimmed and lowercased
+// before it is stored.
+func TestCreateEvent_NormalizesCategory(t *testing.T) {
+	repo := mocks.NewMockEventRepository(t)
+	seatReader := mocks.NewMockSeatReader(t)
+	ctx := context.Background()
+	start := time.Now().Add(24 * time.Hour)
+	types := []domain.TicketType{*fixtures.NewTestTicketType(fixtures.WithTicketTypeQuantity(10))}
+
+	var created *domain.Event
+	repo.EXPECT().CreateEvent(ctx, mock.AnythingOfType("*domain.Event")).
+		Run(func(_ context.Context, event *domain.Event) { created = event }).
+		Return(nil)
+	repo.EXPECT().CreateTicketTypes(ctx, mock.Anything).Return(nil)
+	svc := newEventService(t, repo, seatReader)
+
+	ev, err := svc.CreateEvent(ctx, "org-1", "E", "d", " Music ", "V", "A", 100, start, start.Add(time.Hour), types)
+	require.NoError(t, err)
+	assert.Equal(t, "music", ev.Category)
+	require.NotNil(t, created)
+	assert.Equal(t, "music", created.Category)
+}
+
+func TestCreateEvent_InvalidCategory(t *testing.T) {
+	repo := mocks.NewMockEventRepository(t)
+	seatReader := mocks.NewMockSeatReader(t)
+	ctx := context.Background()
+	start := time.Now().Add(24 * time.Hour)
+	types := []domain.TicketType{*fixtures.NewTestTicketType(fixtures.WithTicketTypeQuantity(10))}
+	svc := newEventService(t, repo, seatReader)
+
+	_, err := svc.CreateEvent(ctx, "org-1", "E", "d", "party", "V", "A", 100, start, start.Add(time.Hour), types)
+	assert.ErrorIs(t, err, domain.ErrEventInvalidCategory)
+}
+
+// TestUpdateEvent_EmptyCategoryPreservesExisting: a legacy/partial update body
+// that omits category must not wipe what the organizer already chose.
+func TestUpdateEvent_EmptyCategoryPreservesExisting(t *testing.T) {
+	repo := mocks.NewMockEventRepository(t)
+	seatReader := mocks.NewMockSeatReader(t)
+	ctx := context.Background()
+	event := fixtures.NewTestEvent(
+		fixtures.WithEventStatus(sdomain.EventStatusDraft),
+		fixtures.WithEventOrganizerID("org-1"),
+	)
+	event.Category = "festival"
+	start := time.Now().Add(24 * time.Hour)
+	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
+	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
+	svc := newEventService(t, repo, seatReader)
+
+	updated, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", "", start, start.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, "festival", updated.Category)
+}
+
+// TestUpdateEvent_EmptyCategoryDefaultsEmptyRowToOther covers rows written
+// before the column existed: an empty stored category becomes "other" rather
+// than staying blank.
+func TestUpdateEvent_EmptyCategoryDefaultsEmptyRowToOther(t *testing.T) {
+	repo := mocks.NewMockEventRepository(t)
+	seatReader := mocks.NewMockSeatReader(t)
+	ctx := context.Background()
+	event := fixtures.NewTestEvent(
+		fixtures.WithEventStatus(sdomain.EventStatusDraft),
+		fixtures.WithEventOrganizerID("org-1"),
+	)
+	event.Category = ""
+	start := time.Now().Add(24 * time.Hour)
+	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
+	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
+	svc := newEventService(t, repo, seatReader)
+
+	updated, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", "", start, start.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, domain.DefaultEventCategory, updated.Category)
+}
+
+func TestUpdateEvent_UpdatesCategory(t *testing.T) {
+	repo := mocks.NewMockEventRepository(t)
+	seatReader := mocks.NewMockSeatReader(t)
+	ctx := context.Background()
+	event := fixtures.NewTestEvent(
+		fixtures.WithEventStatus(sdomain.EventStatusDraft),
+		fixtures.WithEventOrganizerID("org-1"),
+	)
+	event.Category = "festival"
+	start := time.Now().Add(24 * time.Hour)
+	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
+	repo.EXPECT().UpdateEvent(ctx, mock.AnythingOfType("*domain.Event")).Return(nil)
+	svc := newEventService(t, repo, seatReader)
+
+	updated, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", " Workshop ", start, start.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, "workshop", updated.Category)
+}
+
+func TestUpdateEvent_InvalidCategory(t *testing.T) {
+	repo := mocks.NewMockEventRepository(t)
+	seatReader := mocks.NewMockSeatReader(t)
+	ctx := context.Background()
+	event := fixtures.NewTestEvent(
+		fixtures.WithEventStatus(sdomain.EventStatusDraft),
+		fixtures.WithEventOrganizerID("org-1"),
+	)
+	event.Category = "music"
+	start := time.Now().Add(24 * time.Hour)
+	repo.EXPECT().FindEventByID(ctx, event.ID).Return(event, nil)
+	svc := newEventService(t, repo, seatReader)
+
+	_, err := svc.UpdateEvent(ctx, event.ID, "org-1", "New", "d", "nope", start, start.Add(time.Hour))
+	assert.ErrorIs(t, err, domain.ErrEventInvalidCategory)
 }

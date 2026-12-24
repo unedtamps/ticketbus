@@ -39,6 +39,147 @@ func (_m *MockEventRepository) EXPECT() *MockEventRepository_Expecter {
 	return &MockEventRepository_Expecter{mock: &_m.Mock}
 }
 
+// ApprovePayoutAttempt provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) ApprovePayoutAttempt(ctx context.Context, eventID string, attempt int, review domain.ReviewDecision, payload any) (bool, error) {
+	ret := _mock.Called(ctx, eventID, attempt, review, payload)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ApprovePayoutAttempt")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, domain.ReviewDecision, any) (bool, error)); ok {
+		return returnFunc(ctx, eventID, attempt, review, payload)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, domain.ReviewDecision, any) bool); ok {
+		r0 = returnFunc(ctx, eventID, attempt, review, payload)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int, domain.ReviewDecision, any) error); ok {
+		r1 = returnFunc(ctx, eventID, attempt, review, payload)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockEventRepository_ApprovePayoutAttempt_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ApprovePayoutAttempt'
+type MockEventRepository_ApprovePayoutAttempt_Call struct {
+	*mock.Call
+}
+
+// ApprovePayoutAttempt is a helper method to define mock.On call
+//   - ctx context.Context
+//   - eventID string
+//   - attempt int
+//   - review domain.ReviewDecision
+//   - payload any
+func (_e *MockEventRepository_Expecter) ApprovePayoutAttempt(ctx any, eventID any, attempt any, review any, payload any) *MockEventRepository_ApprovePayoutAttempt_Call {
+	return &MockEventRepository_ApprovePayoutAttempt_Call{Call: _e.mock.On("ApprovePayoutAttempt", ctx, eventID, attempt, review, payload)}
+}
+
+func (_c *MockEventRepository_ApprovePayoutAttempt_Call) Run(run func(ctx context.Context, eventID string, attempt int, review domain.ReviewDecision, payload any)) *MockEventRepository_ApprovePayoutAttempt_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		var arg3 domain.ReviewDecision
+		if args[3] != nil {
+			arg3 = args[3].(domain.ReviewDecision)
+		}
+		var arg4 any
+		if args[4] != nil {
+			arg4 = args[4].(any)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_ApprovePayoutAttempt_Call) Return(b bool, err error) *MockEventRepository_ApprovePayoutAttempt_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockEventRepository_ApprovePayoutAttempt_Call) RunAndReturn(run func(ctx context.Context, eventID string, attempt int, review domain.ReviewDecision, payload any) (bool, error)) *MockEventRepository_ApprovePayoutAttempt_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// AttachPayoutEvidence provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) AttachPayoutEvidence(ctx context.Context, ev *domain.PayoutEvidence) error {
+	ret := _mock.Called(ctx, ev)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AttachPayoutEvidence")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *domain.PayoutEvidence) error); ok {
+		r0 = returnFunc(ctx, ev)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockEventRepository_AttachPayoutEvidence_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AttachPayoutEvidence'
+type MockEventRepository_AttachPayoutEvidence_Call struct {
+	*mock.Call
+}
+
+// AttachPayoutEvidence is a helper method to define mock.On call
+//   - ctx context.Context
+//   - ev *domain.PayoutEvidence
+func (_e *MockEventRepository_Expecter) AttachPayoutEvidence(ctx any, ev any) *MockEventRepository_AttachPayoutEvidence_Call {
+	return &MockEventRepository_AttachPayoutEvidence_Call{Call: _e.mock.On("AttachPayoutEvidence", ctx, ev)}
+}
+
+func (_c *MockEventRepository_AttachPayoutEvidence_Call) Run(run func(ctx context.Context, ev *domain.PayoutEvidence)) *MockEventRepository_AttachPayoutEvidence_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *domain.PayoutEvidence
+		if args[1] != nil {
+			arg1 = args[1].(*domain.PayoutEvidence)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_AttachPayoutEvidence_Call) Return(err error) *MockEventRepository_AttachPayoutEvidence_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockEventRepository_AttachPayoutEvidence_Call) RunAndReturn(run func(ctx context.Context, ev *domain.PayoutEvidence) error) *MockEventRepository_AttachPayoutEvidence_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CancelAndPublish provides a mock function for the type MockEventRepository
 func (_mock *MockEventRepository) CancelAndPublish(ctx context.Context, eventID string, ev domain.OutboxEvent) (bool, error) {
 	ret := _mock.Called(ctx, eventID, ev)
@@ -164,6 +305,195 @@ func (_c *MockEventRepository_CollectableRupiah_Call) Return(n int64) *MockEvent
 }
 
 func (_c *MockEventRepository_CollectableRupiah_Call) RunAndReturn(run func(ctx context.Context, eventID string) int64) *MockEventRepository_CollectableRupiah_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CountOpenComplaints provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) CountOpenComplaints(ctx context.Context, eventID string) (int, error) {
+	ret := _mock.Called(ctx, eventID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountOpenComplaints")
+	}
+
+	var r0 int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (int, error)); ok {
+		return returnFunc(ctx, eventID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) int); ok {
+		r0 = returnFunc(ctx, eventID)
+	} else {
+		r0 = ret.Get(0).(int)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, eventID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockEventRepository_CountOpenComplaints_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountOpenComplaints'
+type MockEventRepository_CountOpenComplaints_Call struct {
+	*mock.Call
+}
+
+// CountOpenComplaints is a helper method to define mock.On call
+//   - ctx context.Context
+//   - eventID string
+func (_e *MockEventRepository_Expecter) CountOpenComplaints(ctx any, eventID any) *MockEventRepository_CountOpenComplaints_Call {
+	return &MockEventRepository_CountOpenComplaints_Call{Call: _e.mock.On("CountOpenComplaints", ctx, eventID)}
+}
+
+func (_c *MockEventRepository_CountOpenComplaints_Call) Run(run func(ctx context.Context, eventID string)) *MockEventRepository_CountOpenComplaints_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_CountOpenComplaints_Call) Return(n int, err error) *MockEventRepository_CountOpenComplaints_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockEventRepository_CountOpenComplaints_Call) RunAndReturn(run func(ctx context.Context, eventID string) (int, error)) *MockEventRepository_CountOpenComplaints_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CountPaidOutAttemptsByOrganizer provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) CountPaidOutAttemptsByOrganizer(ctx context.Context, organizerID string) (int, error) {
+	ret := _mock.Called(ctx, organizerID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountPaidOutAttemptsByOrganizer")
+	}
+
+	var r0 int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (int, error)); ok {
+		return returnFunc(ctx, organizerID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) int); ok {
+		r0 = returnFunc(ctx, organizerID)
+	} else {
+		r0 = ret.Get(0).(int)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, organizerID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockEventRepository_CountPaidOutAttemptsByOrganizer_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountPaidOutAttemptsByOrganizer'
+type MockEventRepository_CountPaidOutAttemptsByOrganizer_Call struct {
+	*mock.Call
+}
+
+// CountPaidOutAttemptsByOrganizer is a helper method to define mock.On call
+//   - ctx context.Context
+//   - organizerID string
+func (_e *MockEventRepository_Expecter) CountPaidOutAttemptsByOrganizer(ctx any, organizerID any) *MockEventRepository_CountPaidOutAttemptsByOrganizer_Call {
+	return &MockEventRepository_CountPaidOutAttemptsByOrganizer_Call{Call: _e.mock.On("CountPaidOutAttemptsByOrganizer", ctx, organizerID)}
+}
+
+func (_c *MockEventRepository_CountPaidOutAttemptsByOrganizer_Call) Run(run func(ctx context.Context, organizerID string)) *MockEventRepository_CountPaidOutAttemptsByOrganizer_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_CountPaidOutAttemptsByOrganizer_Call) Return(n int, err error) *MockEventRepository_CountPaidOutAttemptsByOrganizer_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockEventRepository_CountPaidOutAttemptsByOrganizer_Call) RunAndReturn(run func(ctx context.Context, organizerID string) (int, error)) *MockEventRepository_CountPaidOutAttemptsByOrganizer_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateComplaint provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) CreateComplaint(ctx context.Context, c *domain.EventComplaint) error {
+	ret := _mock.Called(ctx, c)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateComplaint")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *domain.EventComplaint) error); ok {
+		r0 = returnFunc(ctx, c)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockEventRepository_CreateComplaint_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateComplaint'
+type MockEventRepository_CreateComplaint_Call struct {
+	*mock.Call
+}
+
+// CreateComplaint is a helper method to define mock.On call
+//   - ctx context.Context
+//   - c *domain.EventComplaint
+func (_e *MockEventRepository_Expecter) CreateComplaint(ctx any, c any) *MockEventRepository_CreateComplaint_Call {
+	return &MockEventRepository_CreateComplaint_Call{Call: _e.mock.On("CreateComplaint", ctx, c)}
+}
+
+func (_c *MockEventRepository_CreateComplaint_Call) Run(run func(ctx context.Context, c *domain.EventComplaint)) *MockEventRepository_CreateComplaint_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *domain.EventComplaint
+		if args[1] != nil {
+			arg1 = args[1].(*domain.EventComplaint)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_CreateComplaint_Call) Return(err error) *MockEventRepository_CreateComplaint_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockEventRepository_CreateComplaint_Call) RunAndReturn(run func(ctx context.Context, c *domain.EventComplaint) error) *MockEventRepository_CreateComplaint_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -364,6 +694,152 @@ func (_c *MockEventRepository_FindAll_Call) Return(events []domain.Event, n int,
 }
 
 func (_c *MockEventRepository_FindAll_Call) RunAndReturn(run func(ctx context.Context, status string, limit int, offset int) ([]domain.Event, int, error)) *MockEventRepository_FindAll_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FindComplaintByUser provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) FindComplaintByUser(ctx context.Context, eventID string, userID string) (*domain.EventComplaint, error) {
+	ret := _mock.Called(ctx, eventID, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindComplaintByUser")
+	}
+
+	var r0 *domain.EventComplaint
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (*domain.EventComplaint, error)); ok {
+		return returnFunc(ctx, eventID, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) *domain.EventComplaint); ok {
+		r0 = returnFunc(ctx, eventID, userID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*domain.EventComplaint)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, eventID, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockEventRepository_FindComplaintByUser_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindComplaintByUser'
+type MockEventRepository_FindComplaintByUser_Call struct {
+	*mock.Call
+}
+
+// FindComplaintByUser is a helper method to define mock.On call
+//   - ctx context.Context
+//   - eventID string
+//   - userID string
+func (_e *MockEventRepository_Expecter) FindComplaintByUser(ctx any, eventID any, userID any) *MockEventRepository_FindComplaintByUser_Call {
+	return &MockEventRepository_FindComplaintByUser_Call{Call: _e.mock.On("FindComplaintByUser", ctx, eventID, userID)}
+}
+
+func (_c *MockEventRepository_FindComplaintByUser_Call) Run(run func(ctx context.Context, eventID string, userID string)) *MockEventRepository_FindComplaintByUser_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_FindComplaintByUser_Call) Return(eventComplaint *domain.EventComplaint, err error) *MockEventRepository_FindComplaintByUser_Call {
+	_c.Call.Return(eventComplaint, err)
+	return _c
+}
+
+func (_c *MockEventRepository_FindComplaintByUser_Call) RunAndReturn(run func(ctx context.Context, eventID string, userID string) (*domain.EventComplaint, error)) *MockEventRepository_FindComplaintByUser_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FindConfirmedBookingID provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) FindConfirmedBookingID(ctx context.Context, eventID string, userID string) (string, error) {
+	ret := _mock.Called(ctx, eventID, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindConfirmedBookingID")
+	}
+
+	var r0 string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (string, error)); ok {
+		return returnFunc(ctx, eventID, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) string); ok {
+		r0 = returnFunc(ctx, eventID, userID)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = returnFunc(ctx, eventID, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockEventRepository_FindConfirmedBookingID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindConfirmedBookingID'
+type MockEventRepository_FindConfirmedBookingID_Call struct {
+	*mock.Call
+}
+
+// FindConfirmedBookingID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - eventID string
+//   - userID string
+func (_e *MockEventRepository_Expecter) FindConfirmedBookingID(ctx any, eventID any, userID any) *MockEventRepository_FindConfirmedBookingID_Call {
+	return &MockEventRepository_FindConfirmedBookingID_Call{Call: _e.mock.On("FindConfirmedBookingID", ctx, eventID, userID)}
+}
+
+func (_c *MockEventRepository_FindConfirmedBookingID_Call) Run(run func(ctx context.Context, eventID string, userID string)) *MockEventRepository_FindConfirmedBookingID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_FindConfirmedBookingID_Call) Return(s string, err error) *MockEventRepository_FindConfirmedBookingID_Call {
+	_c.Call.Return(s, err)
+	return _c
+}
+
+func (_c *MockEventRepository_FindConfirmedBookingID_Call) RunAndReturn(run func(ctx context.Context, eventID string, userID string) (string, error)) *MockEventRepository_FindConfirmedBookingID_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -658,6 +1134,74 @@ func (_c *MockEventRepository_ListByOrganizer_Call) RunAndReturn(run func(ctx co
 	return _c
 }
 
+// ListComplaints provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) ListComplaints(ctx context.Context, eventID string) ([]domain.EventComplaint, error) {
+	ret := _mock.Called(ctx, eventID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListComplaints")
+	}
+
+	var r0 []domain.EventComplaint
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) ([]domain.EventComplaint, error)); ok {
+		return returnFunc(ctx, eventID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) []domain.EventComplaint); ok {
+		r0 = returnFunc(ctx, eventID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]domain.EventComplaint)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, eventID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockEventRepository_ListComplaints_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListComplaints'
+type MockEventRepository_ListComplaints_Call struct {
+	*mock.Call
+}
+
+// ListComplaints is a helper method to define mock.On call
+//   - ctx context.Context
+//   - eventID string
+func (_e *MockEventRepository_Expecter) ListComplaints(ctx any, eventID any) *MockEventRepository_ListComplaints_Call {
+	return &MockEventRepository_ListComplaints_Call{Call: _e.mock.On("ListComplaints", ctx, eventID)}
+}
+
+func (_c *MockEventRepository_ListComplaints_Call) Run(run func(ctx context.Context, eventID string)) *MockEventRepository_ListComplaints_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_ListComplaints_Call) Return(eventComplaints []domain.EventComplaint, err error) *MockEventRepository_ListComplaints_Call {
+	_c.Call.Return(eventComplaints, err)
+	return _c
+}
+
+func (_c *MockEventRepository_ListComplaints_Call) RunAndReturn(run func(ctx context.Context, eventID string) ([]domain.EventComplaint, error)) *MockEventRepository_ListComplaints_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ListPayoutAttempts provides a mock function for the type MockEventRepository
 func (_mock *MockEventRepository) ListPayoutAttempts(ctx context.Context, eventID string) ([]domain.EventPayoutAttempt, error) {
 	ret := _mock.Called(ctx, eventID)
@@ -727,8 +1271,8 @@ func (_c *MockEventRepository_ListPayoutAttempts_Call) RunAndReturn(run func(ctx
 }
 
 // ListPayoutAttemptsForAdmin provides a mock function for the type MockEventRepository
-func (_mock *MockEventRepository) ListPayoutAttemptsForAdmin(ctx context.Context, limit int) ([]domain.AdminPayoutRow, error) {
-	ret := _mock.Called(ctx, limit)
+func (_mock *MockEventRepository) ListPayoutAttemptsForAdmin(ctx context.Context, status string, limit int) ([]domain.AdminPayoutRow, error) {
+	ret := _mock.Called(ctx, status, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ListPayoutAttemptsForAdmin")
@@ -736,18 +1280,18 @@ func (_mock *MockEventRepository) ListPayoutAttemptsForAdmin(ctx context.Context
 
 	var r0 []domain.AdminPayoutRow
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int) ([]domain.AdminPayoutRow, error)); ok {
-		return returnFunc(ctx, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) ([]domain.AdminPayoutRow, error)); ok {
+		return returnFunc(ctx, status, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int) []domain.AdminPayoutRow); ok {
-		r0 = returnFunc(ctx, limit)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) []domain.AdminPayoutRow); ok {
+		r0 = returnFunc(ctx, status, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.AdminPayoutRow)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int) error); ok {
-		r1 = returnFunc(ctx, limit)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = returnFunc(ctx, status, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -761,95 +1305,21 @@ type MockEventRepository_ListPayoutAttemptsForAdmin_Call struct {
 
 // ListPayoutAttemptsForAdmin is a helper method to define mock.On call
 //   - ctx context.Context
+//   - status string
 //   - limit int
-func (_e *MockEventRepository_Expecter) ListPayoutAttemptsForAdmin(ctx any, limit any) *MockEventRepository_ListPayoutAttemptsForAdmin_Call {
-	return &MockEventRepository_ListPayoutAttemptsForAdmin_Call{Call: _e.mock.On("ListPayoutAttemptsForAdmin", ctx, limit)}
+func (_e *MockEventRepository_Expecter) ListPayoutAttemptsForAdmin(ctx any, status any, limit any) *MockEventRepository_ListPayoutAttemptsForAdmin_Call {
+	return &MockEventRepository_ListPayoutAttemptsForAdmin_Call{Call: _e.mock.On("ListPayoutAttemptsForAdmin", ctx, status, limit)}
 }
 
-func (_c *MockEventRepository_ListPayoutAttemptsForAdmin_Call) Run(run func(ctx context.Context, limit int)) *MockEventRepository_ListPayoutAttemptsForAdmin_Call {
+func (_c *MockEventRepository_ListPayoutAttemptsForAdmin_Call) Run(run func(ctx context.Context, status string, limit int)) *MockEventRepository_ListPayoutAttemptsForAdmin_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 int
+		var arg1 string
 		if args[1] != nil {
-			arg1 = args[1].(int)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockEventRepository_ListPayoutAttemptsForAdmin_Call) Return(adminPayoutRows []domain.AdminPayoutRow, err error) *MockEventRepository_ListPayoutAttemptsForAdmin_Call {
-	_c.Call.Return(adminPayoutRows, err)
-	return _c
-}
-
-func (_c *MockEventRepository_ListPayoutAttemptsForAdmin_Call) RunAndReturn(run func(ctx context.Context, limit int) ([]domain.AdminPayoutRow, error)) *MockEventRepository_ListPayoutAttemptsForAdmin_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// ListPending provides a mock function for the type MockEventRepository
-func (_mock *MockEventRepository) ListPending(ctx context.Context, limit int, offset int) ([]domain.Event, int, error) {
-	ret := _mock.Called(ctx, limit, offset)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ListPending")
-	}
-
-	var r0 []domain.Event
-	var r1 int
-	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int, int) ([]domain.Event, int, error)); ok {
-		return returnFunc(ctx, limit, offset)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int, int) []domain.Event); ok {
-		r0 = returnFunc(ctx, limit, offset)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]domain.Event)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int, int) int); ok {
-		r1 = returnFunc(ctx, limit, offset)
-	} else {
-		r1 = ret.Get(1).(int)
-	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, int, int) error); ok {
-		r2 = returnFunc(ctx, limit, offset)
-	} else {
-		r2 = ret.Error(2)
-	}
-	return r0, r1, r2
-}
-
-// MockEventRepository_ListPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListPending'
-type MockEventRepository_ListPending_Call struct {
-	*mock.Call
-}
-
-// ListPending is a helper method to define mock.On call
-//   - ctx context.Context
-//   - limit int
-//   - offset int
-func (_e *MockEventRepository_Expecter) ListPending(ctx any, limit any, offset any) *MockEventRepository_ListPending_Call {
-	return &MockEventRepository_ListPending_Call{Call: _e.mock.On("ListPending", ctx, limit, offset)}
-}
-
-func (_c *MockEventRepository_ListPending_Call) Run(run func(ctx context.Context, limit int, offset int)) *MockEventRepository_ListPending_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 int
-		if args[1] != nil {
-			arg1 = args[1].(int)
+			arg1 = args[1].(string)
 		}
 		var arg2 int
 		if args[2] != nil {
@@ -864,12 +1334,80 @@ func (_c *MockEventRepository_ListPending_Call) Run(run func(ctx context.Context
 	return _c
 }
 
-func (_c *MockEventRepository_ListPending_Call) Return(events []domain.Event, n int, err error) *MockEventRepository_ListPending_Call {
-	_c.Call.Return(events, n, err)
+func (_c *MockEventRepository_ListPayoutAttemptsForAdmin_Call) Return(adminPayoutRows []domain.AdminPayoutRow, err error) *MockEventRepository_ListPayoutAttemptsForAdmin_Call {
+	_c.Call.Return(adminPayoutRows, err)
 	return _c
 }
 
-func (_c *MockEventRepository_ListPending_Call) RunAndReturn(run func(ctx context.Context, limit int, offset int) ([]domain.Event, int, error)) *MockEventRepository_ListPending_Call {
+func (_c *MockEventRepository_ListPayoutAttemptsForAdmin_Call) RunAndReturn(run func(ctx context.Context, status string, limit int) ([]domain.AdminPayoutRow, error)) *MockEventRepository_ListPayoutAttemptsForAdmin_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListPayoutEvidence provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) ListPayoutEvidence(ctx context.Context, eventID string) ([]domain.PayoutEvidence, error) {
+	ret := _mock.Called(ctx, eventID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListPayoutEvidence")
+	}
+
+	var r0 []domain.PayoutEvidence
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) ([]domain.PayoutEvidence, error)); ok {
+		return returnFunc(ctx, eventID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) []domain.PayoutEvidence); ok {
+		r0 = returnFunc(ctx, eventID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]domain.PayoutEvidence)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, eventID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockEventRepository_ListPayoutEvidence_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListPayoutEvidence'
+type MockEventRepository_ListPayoutEvidence_Call struct {
+	*mock.Call
+}
+
+// ListPayoutEvidence is a helper method to define mock.On call
+//   - ctx context.Context
+//   - eventID string
+func (_e *MockEventRepository_Expecter) ListPayoutEvidence(ctx any, eventID any) *MockEventRepository_ListPayoutEvidence_Call {
+	return &MockEventRepository_ListPayoutEvidence_Call{Call: _e.mock.On("ListPayoutEvidence", ctx, eventID)}
+}
+
+func (_c *MockEventRepository_ListPayoutEvidence_Call) Run(run func(ctx context.Context, eventID string)) *MockEventRepository_ListPayoutEvidence_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_ListPayoutEvidence_Call) Return(payoutEvidences []domain.PayoutEvidence, err error) *MockEventRepository_ListPayoutEvidence_Call {
+	_c.Call.Return(payoutEvidences, err)
+	return _c
+}
+
+func (_c *MockEventRepository_ListPayoutEvidence_Call) RunAndReturn(run func(ctx context.Context, eventID string) ([]domain.PayoutEvidence, error)) *MockEventRepository_ListPayoutEvidence_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1158,6 +1696,96 @@ func (_c *MockEventRepository_PayoutSummary_Call) RunAndReturn(run func(ctx cont
 	return _c
 }
 
+// RejectPayoutAttempt provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) RejectPayoutAttempt(ctx context.Context, eventID string, attempt int, review domain.ReviewDecision, bookers []dto.EventCancelledBooker, payload any) (bool, error) {
+	ret := _mock.Called(ctx, eventID, attempt, review, bookers, payload)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RejectPayoutAttempt")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, domain.ReviewDecision, []dto.EventCancelledBooker, any) (bool, error)); ok {
+		return returnFunc(ctx, eventID, attempt, review, bookers, payload)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, domain.ReviewDecision, []dto.EventCancelledBooker, any) bool); ok {
+		r0 = returnFunc(ctx, eventID, attempt, review, bookers, payload)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int, domain.ReviewDecision, []dto.EventCancelledBooker, any) error); ok {
+		r1 = returnFunc(ctx, eventID, attempt, review, bookers, payload)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockEventRepository_RejectPayoutAttempt_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RejectPayoutAttempt'
+type MockEventRepository_RejectPayoutAttempt_Call struct {
+	*mock.Call
+}
+
+// RejectPayoutAttempt is a helper method to define mock.On call
+//   - ctx context.Context
+//   - eventID string
+//   - attempt int
+//   - review domain.ReviewDecision
+//   - bookers []dto.EventCancelledBooker
+//   - payload any
+func (_e *MockEventRepository_Expecter) RejectPayoutAttempt(ctx any, eventID any, attempt any, review any, bookers any, payload any) *MockEventRepository_RejectPayoutAttempt_Call {
+	return &MockEventRepository_RejectPayoutAttempt_Call{Call: _e.mock.On("RejectPayoutAttempt", ctx, eventID, attempt, review, bookers, payload)}
+}
+
+func (_c *MockEventRepository_RejectPayoutAttempt_Call) Run(run func(ctx context.Context, eventID string, attempt int, review domain.ReviewDecision, bookers []dto.EventCancelledBooker, payload any)) *MockEventRepository_RejectPayoutAttempt_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		var arg3 domain.ReviewDecision
+		if args[3] != nil {
+			arg3 = args[3].(domain.ReviewDecision)
+		}
+		var arg4 []dto.EventCancelledBooker
+		if args[4] != nil {
+			arg4 = args[4].([]dto.EventCancelledBooker)
+		}
+		var arg5 any
+		if args[5] != nil {
+			arg5 = args[5].(any)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_RejectPayoutAttempt_Call) Return(b bool, err error) *MockEventRepository_RejectPayoutAttempt_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockEventRepository_RejectPayoutAttempt_Call) RunAndReturn(run func(ctx context.Context, eventID string, attempt int, review domain.ReviewDecision, bookers []dto.EventCancelledBooker, payload any) (bool, error)) *MockEventRepository_RejectPayoutAttempt_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RequestPayout provides a mock function for the type MockEventRepository
 func (_mock *MockEventRepository) RequestPayout(ctx context.Context, attempt *domain.EventPayoutAttempt, payload func(attempt int) any) (bool, error) {
 	ret := _mock.Called(ctx, attempt, payload)
@@ -1226,6 +1854,84 @@ func (_c *MockEventRepository_RequestPayout_Call) Return(b bool, err error) *Moc
 }
 
 func (_c *MockEventRepository_RequestPayout_Call) RunAndReturn(run func(ctx context.Context, attempt *domain.EventPayoutAttempt, payload func(attempt int) any) (bool, error)) *MockEventRepository_RequestPayout_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ReturnPayoutAttemptForProof provides a mock function for the type MockEventRepository
+func (_mock *MockEventRepository) ReturnPayoutAttemptForProof(ctx context.Context, eventID string, attempt int, review domain.ReviewDecision) (bool, error) {
+	ret := _mock.Called(ctx, eventID, attempt, review)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReturnPayoutAttemptForProof")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, domain.ReviewDecision) (bool, error)); ok {
+		return returnFunc(ctx, eventID, attempt, review)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int, domain.ReviewDecision) bool); ok {
+		r0 = returnFunc(ctx, eventID, attempt, review)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int, domain.ReviewDecision) error); ok {
+		r1 = returnFunc(ctx, eventID, attempt, review)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockEventRepository_ReturnPayoutAttemptForProof_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReturnPayoutAttemptForProof'
+type MockEventRepository_ReturnPayoutAttemptForProof_Call struct {
+	*mock.Call
+}
+
+// ReturnPayoutAttemptForProof is a helper method to define mock.On call
+//   - ctx context.Context
+//   - eventID string
+//   - attempt int
+//   - review domain.ReviewDecision
+func (_e *MockEventRepository_Expecter) ReturnPayoutAttemptForProof(ctx any, eventID any, attempt any, review any) *MockEventRepository_ReturnPayoutAttemptForProof_Call {
+	return &MockEventRepository_ReturnPayoutAttemptForProof_Call{Call: _e.mock.On("ReturnPayoutAttemptForProof", ctx, eventID, attempt, review)}
+}
+
+func (_c *MockEventRepository_ReturnPayoutAttemptForProof_Call) Run(run func(ctx context.Context, eventID string, attempt int, review domain.ReviewDecision)) *MockEventRepository_ReturnPayoutAttemptForProof_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		var arg3 domain.ReviewDecision
+		if args[3] != nil {
+			arg3 = args[3].(domain.ReviewDecision)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockEventRepository_ReturnPayoutAttemptForProof_Call) Return(b bool, err error) *MockEventRepository_ReturnPayoutAttemptForProof_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockEventRepository_ReturnPayoutAttemptForProof_Call) RunAndReturn(run func(ctx context.Context, eventID string, attempt int, review domain.ReviewDecision) (bool, error)) *MockEventRepository_ReturnPayoutAttemptForProof_Call {
 	_c.Call.Return(run)
 	return _c
 }

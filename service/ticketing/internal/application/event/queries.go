@@ -50,14 +50,6 @@ func (s *EventService) OrganizerSummary(
 	return s.repo.OrganizerSummary(ctx, organizerID)
 }
 
-// ListPending returns pending events with pagination (admin).
-func (s *EventService) ListPending(
-	ctx context.Context,
-	limit, offset int,
-) ([]domain.Event, int, error) {
-	return s.repo.ListPending(ctx, limit, offset)
-}
-
 // ListAll returns events with optional status filter (admin).
 func (s *EventService) ListAll(
 	ctx context.Context,

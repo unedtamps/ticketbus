@@ -1,10 +1,43 @@
 package domain
 
 import (
+	"strings"
 	"time"
 
 	"github.com/unedtamps/ticketbus/pkg/dto"
 )
+
+// DefaultEventCategory is the category an event falls back to when the client
+// omits one, so legacy payloads keep working.
+const DefaultEventCategory = "other"
+
+// eventCategories is the canonical set of category slugs an event may carry.
+// Clients may send any casing or surrounding whitespace; NormalizeEventCategory
+// maps it onto one of these.
+var eventCategories = map[string]struct{}{
+	"music":      {},
+	"conference": {},
+	"workshop":   {},
+	"sports":     {},
+	"festival":   {},
+	"theater":    {},
+	"community":  {},
+	"other":      {},
+}
+
+// NormalizeEventCategory trims and lowercases raw and reports whether it is a
+// canonical category slug. An empty value normalizes to DefaultEventCategory
+// and is always valid.
+func NormalizeEventCategory(raw string) (string, bool) {
+	c := strings.ToLower(strings.TrimSpace(raw))
+	if c == "" {
+		return DefaultEventCategory, true
+	}
+	if _, ok := eventCategories[c]; !ok {
+		return "", false
+	}
+	return c, true
+}
 
 // Event is the aggregate root for events.
 type Event struct {
@@ -12,6 +45,7 @@ type Event struct {
 	OrganizerID   string          `json:"organizer_id"`
 	Title         string          `json:"title"`
 	Description   string          `json:"description"`
+	Category      string          `json:"category"`
 	ImageKey      string          `json:"image_key,omitempty"`
 	VenueName     string          `json:"venue_name"`
 	VenueAddress  string          `json:"venue_address"`
@@ -39,6 +73,11 @@ type Event struct {
 	// what it has earned so far. Combined with PayoutAmountRupiah it yields
 	// what is still collectable. Organizer-scoped queries only.
 	ConfirmedRevenueRupiah int64 `json:"confirmed_revenue_rupiah,omitempty"`
+
+	// Buyer complaint counts, so the organizer sees open complaints from My
+	// Events before requesting a payout. Organizer-scoped queries only.
+	ComplaintsCount     int `json:"complaints_count,omitempty"`
+	OpenComplaintsCount int `json:"open_complaints_count,omitempty"`
 }
 
 // OrganizerSummary aggregates an organizer's events for the dashboard header.

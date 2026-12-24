@@ -2,9 +2,12 @@
 
 package integration
 
-// payout_test.go — organizer payout request and completion through the
-// ticketing API. The payment side is simulated by publishing payout.completed
-// to Kafka, which the ticketing consumer applies.
+// payout_test.go — organizer payout request, outbox hand-off and completion
+// through the ticketing API. The payment side is simulated by publishing
+// payout.completed to Kafka, which the ticketing consumer applies.
+//
+// The risk-tiered review flow (hold window, first payout, high amount,
+// complaints, admin verdicts) is covered in payout_review_test.go.
 
 import (
 	"context"
@@ -45,14 +48,6 @@ func (env *TestEnv) requestPayout(t *testing.T, eo actor, eventID string) (*http
 	return resp, body
 }
 
-// endEvent moves the event's end time into the past.
-func (env *TestEnv) endEvent(t *testing.T, eventID string) {
-	t.Helper()
-	_, err := env.pool.Exec(context.Background(),
-		`UPDATE events SET end_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, eventID)
-	require.NoError(t, err)
-}
-
 func (env *TestEnv) payoutRow(t *testing.T, eventID string) (status string, amount int64, attempt int) {
 	t.Helper()
 	require.NoError(t, env.pool.QueryRow(context.Background(),
@@ -64,9 +59,14 @@ func (env *TestEnv) payoutRow(t *testing.T, eventID string) (status string, amou
 
 func TestPayout_Request_Outbox_And_Completion(t *testing.T) {
 	env := getTestEnv()
-	eventID, _, eo := setupApprovedEvent(t, env)
-	env.endEvent(t, eventID)
+	eo := newEO()
 	env.setPayoutAccount(t, eo)
+	// A settled payout first, so the first_payout trigger does not hold this
+	// one; the review flow itself is covered in payout_review_test.go.
+	establishFirstPayout(t, env, eo)
+
+	eventID, _ := setupPublishedEventFor(t, env, eo)
+	env.endEvent(t, eventID)
 
 	resp, body := env.requestPayout(t, eo, eventID)
 	require.Equal(t, http.StatusAccepted, resp.StatusCode, "request payout: %s", body)
@@ -85,26 +85,15 @@ func TestPayout_Request_Outbox_And_Completion(t *testing.T) {
 	assert.Equal(t, "pending", payoutStatus)
 	assert.Equal(t, 1, attempt)
 
-	var outboxCount int
-	require.NoError(t, env.pool.QueryRow(context.Background(),
-		`SELECT COUNT(*) FROM outbox WHERE topic = $1 AND key = $2`,
-		sdomain.TopicPayoutRequested, eventID).Scan(&outboxCount))
-	assert.Equal(t, 1, outboxCount)
+	assert.Equal(t, 1, env.outboxCount(t, sdomain.TopicPayoutRequested, eventID),
+		"an auto-withdrawn payout writes its payout.requested row")
 
 	// A second request while the first is in flight is rejected.
 	resp, body = env.requestPayout(t, eo, eventID)
 	assert.Equal(t, http.StatusConflict, resp.StatusCode, "payout in flight: %s", body)
 
 	// Payment reports the gateway outcome.
-	require.NoError(t, env.infra.Producer.Produce(context.Background(),
-		sdomain.TopicPayoutCompleted, eventID, sdomain.PayoutCompleted{
-			EventID:      eventID,
-			Attempt:      1,
-			Status:       "paid_out",
-			AmountRupiah: 25000,
-			ProviderRef:  "dis-mock-test",
-			At:           time.Now(),
-		}))
+	env.emitPayoutCompleted(t, eventID, 1, "paid_out", 25000, "dis-mock-test")
 
 	pollFor(t, 20*time.Second, 500*time.Millisecond, func() bool {
 		status, _, _ := env.payoutRow(t, eventID)
@@ -130,21 +119,21 @@ func TestPayout_Guards(t *testing.T) {
 	env := getTestEnv()
 
 	t.Run("not ended", func(t *testing.T) {
-		eventID, _, eo := setupApprovedEvent(t, env)
+		eventID, _, eo := setupPublishedEvent(t, env)
 		env.setPayoutAccount(t, eo)
 		resp, body := env.requestPayout(t, eo, eventID)
 		assert.Equal(t, http.StatusConflict, resp.StatusCode, "not ended: %s", body)
 	})
 
 	t.Run("no payout account", func(t *testing.T) {
-		eventID, _, eo := setupApprovedEvent(t, env)
+		eventID, _, eo := setupPublishedEvent(t, env)
 		env.endEvent(t, eventID)
 		resp, body := env.requestPayout(t, eo, eventID)
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "no account: %s", body)
 	})
 
 	t.Run("not owner", func(t *testing.T) {
-		eventID, _, _ := setupApprovedEvent(t, env)
+		eventID, _, _ := setupPublishedEvent(t, env)
 		env.endEvent(t, eventID)
 		other := newEO()
 		env.setPayoutAccount(t, other)
@@ -153,7 +142,7 @@ func TestPayout_Guards(t *testing.T) {
 	})
 
 	t.Run("cancelled event", func(t *testing.T) {
-		eventID, _, eo := setupApprovedEvent(t, env)
+		eventID, _, eo := setupPublishedEvent(t, env)
 		env.endEvent(t, eventID)
 		env.setPayoutAccount(t, eo)
 		// An ended event is admin-cancel only now; the organizer's payout is
@@ -168,7 +157,7 @@ func TestPayout_Guards(t *testing.T) {
 	})
 
 	t.Run("invalid bank account", func(t *testing.T) {
-		_, _, eo := setupApprovedEvent(t, env)
+		_, _, eo := setupPublishedEvent(t, env)
 		resp, body, err := doJSON(http.MethodPut, env.apiURL+"/api/payout-account", map[string]interface{}{
 			"bank_code":                "NOTABANK",
 			"bank_account_number":      "1234567890",
@@ -183,9 +172,12 @@ func TestPayout_Guards(t *testing.T) {
 // dashboard consumes from GET /api/events/mine.
 func TestPayout_Request_OrganizerEventShape(t *testing.T) {
 	env := getTestEnv()
-	eventID, _, eo := setupApprovedEvent(t, env)
-	env.endEvent(t, eventID)
+	eo := newEO()
 	env.setPayoutAccount(t, eo)
+	establishFirstPayout(t, env, eo)
+
+	eventID, _ := setupPublishedEventFor(t, env, eo)
+	env.endEvent(t, eventID)
 
 	resp, body := env.requestPayout(t, eo, eventID)
 	require.Equal(t, http.StatusAccepted, resp.StatusCode, "request payout: %s", body)

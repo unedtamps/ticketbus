@@ -25,7 +25,6 @@ type EventRepository interface {
 	ListPublished(ctx context.Context, limit, offset int) ([]Event, int, error)
 	ListByOrganizer(ctx context.Context, organizerID string, limit int, cursor *Cursor) ([]Event, error)
 	OrganizerSummary(ctx context.Context, organizerID string) (*OrganizerSummary, error)
-	ListPending(ctx context.Context, limit, offset int) ([]Event, int, error)
 	FindAll(ctx context.Context, status string, limit, offset int) ([]Event, int, error)
 
 	// Ticket types
@@ -35,23 +34,41 @@ type EventRepository interface {
 	// Payouts
 	UpsertPayoutAccount(ctx context.Context, acct *OrganizerPayoutAccount) error
 	FindPayoutAccount(ctx context.Context, organizerID string) (*OrganizerPayoutAccount, error)
-	// RequestPayout inserts the next payout attempt for an event and its
-	// outbox event in one transaction. The attempt number is allocated inside
-	// the transaction, so the payload is built by the given function once the
+	// RequestPayout inserts the next payout attempt for an event and, when the
+	// attempt goes straight to the gateway (status pending), its outbox event
+	// in one transaction. The attempt number is allocated inside the
+	// transaction, so the payload is built by the given function once the
 	// number is known. It returns false when an attempt is already in flight
-	// (the organizer must wait) or when the attempt number collides with a
-	// concurrent request.
+	// (pending, needs_proof or under_review) or when the attempt number
+	// collides with a concurrent request.
 	RequestPayout(
 		ctx context.Context,
 		attempt *EventPayoutAttempt,
 		payload func(attempt int) any,
 	) (bool, error)
+	// CountPaidOutAttemptsByOrganizer counts an organizer's settled payouts
+	// across every event — the first_payout risk trigger.
+	CountPaidOutAttemptsByOrganizer(ctx context.Context, organizerID string) (int, error)
+	// ApprovePayoutAttempt moves an under_review attempt to pending, dismisses
+	// the event's open complaints, and writes the payout.requested outbox row
+	// in one transaction.
+	ApprovePayoutAttempt(ctx context.Context, eventID string, attempt int, review ReviewDecision, payload any) (bool, error)
+	// ReturnPayoutAttemptForProof moves an under_review attempt back to
+	// needs_proof, recording the admin note on the attempt and on its latest
+	// evidence submission.
+	ReturnPayoutAttemptForProof(ctx context.Context, eventID string, attempt int, review ReviewDecision) (bool, error)
+	// RejectPayoutAttempt moves an under_review attempt to rejected, upholds
+	// the event's open complaints, cancels the event, and writes the
+	// event.cancelled outbox row (with the snapshotted bookers) in one
+	// transaction.
+	RejectPayoutAttempt(ctx context.Context, eventID string, attempt int, review ReviewDecision, bookers []dto.EventCancelledBooker, payload any) (bool, error)
 	// ListPayoutAttempts returns every payout attempt of an event, oldest
 	// attempt first.
 	ListPayoutAttempts(ctx context.Context, eventID string) ([]EventPayoutAttempt, error)
 	// ListPayoutAttemptsForAdmin returns the newest attempt of every event that
-	// has one, newest first — the admin payout queue.
-	ListPayoutAttemptsForAdmin(ctx context.Context, limit int) ([]AdminPayoutRow, error)
+	// has one, newest first — the admin payout queue. An empty status returns
+	// every attempt; otherwise only that status.
+	ListPayoutAttemptsForAdmin(ctx context.Context, status string, limit int) ([]AdminPayoutRow, error)
 	// PayoutSummary aggregates the attempts of an event into its payout state.
 	PayoutSummary(ctx context.Context, eventID string) (*EventPayoutSummary, error)
 	// CollectableRupiah returns what a new payout attempt would actually send:
@@ -61,6 +78,21 @@ type EventRepository interface {
 	// SetPayoutResult applies the gateway result to one attempt while it is
 	// still pending. Returns false for duplicate deliveries.
 	SetPayoutResult(ctx context.Context, eventID string, attempt int, status dto.PayoutStatus, amountRupiah int64, providerRef, reason string) (bool, error)
+
+	// Payout evidence (proof uploaded for a held attempt).
+	// AttachPayoutEvidence inserts one proof submission, allocating its round,
+	// and moves the attempt needs_proof → under_review atomically.
+	AttachPayoutEvidence(ctx context.Context, ev *PayoutEvidence) error
+	ListPayoutEvidence(ctx context.Context, eventID string) ([]PayoutEvidence, error)
+
+	// Buyer complaints.
+	// FindConfirmedBookingID returns the id of the user's confirmed booking for
+	// the event; pgx.ErrNoRows when there is none.
+	FindConfirmedBookingID(ctx context.Context, eventID, userID string) (string, error)
+	CreateComplaint(ctx context.Context, c *EventComplaint) error
+	FindComplaintByUser(ctx context.Context, eventID, userID string) (*EventComplaint, error)
+	ListComplaints(ctx context.Context, eventID string) ([]EventComplaint, error)
+	CountOpenComplaints(ctx context.Context, eventID string) (int, error)
 
 	// SetEventImage records the object key of the event's photo.
 	SetEventImage(ctx context.Context, eventID, imageKey string) error

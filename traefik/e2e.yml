@@ -80,7 +80,16 @@ http:
 
 
     event-payout:
-      rule: PathRegexp(`^/api/events/[^/]+/payout$`)
+      rule: PathRegexp(`^/api/events/[^/]+/payout(/.*)?$`)
+      service: ticketing
+      middlewares:
+        - cors
+        - ratelimit
+        - forward-auth
+      priority: 30
+
+    event-complaints:
+      rule: PathRegexp(`^/api/events/[^/]+/complaints(/.*)?$`)
       service: ticketing
       middlewares:
         - cors
@@ -89,7 +98,7 @@ http:
       priority: 30
 
     event-public:
-      rule: PathPrefix(`/api/events`) && Method(`GET`) && !Path(`/api/events/mine`) && !Path(`/api/events/pending`) && !Path(`/api/events/organizers`) && !Path(`/api/events/organizers/me`)
+      rule: PathPrefix(`/api/events`) && Method(`GET`) && !Path(`/api/events/mine`) && !Path(`/api/events/organizers`) && !Path(`/api/events/organizers/me`)
       service: ticketing
       middlewares:
         - cors
@@ -134,6 +143,15 @@ http:
 
     admin-events:
       rule: PathPrefix(`/api/admin/events`)
+      service: ticketing
+      middlewares:
+        - cors
+        - ratelimit
+        - forward-auth
+      priority: 20
+
+    admin-payouts:
+      rule: PathPrefix(`/api/admin/payouts`)
       service: ticketing
       middlewares:
         - cors

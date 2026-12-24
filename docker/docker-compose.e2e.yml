@@ -222,17 +222,28 @@ services:
       PAYMENT_SERVICE_URL: http://payment:8083
       PAYMENT_TIMEOUT_SEC: "5"
       INTERNAL_API_KEY: e2e-internal-key
-      S3_ENDPOINT: unused
+      # Payout gate: buyers may complain for three seconds after an event ends,
+      # long enough for a test to file one right after end_at and then wait it
+      # out, short enough to keep the e2e run fast. The high-amount trigger sits
+      # above every fixture in the suite, so only first-time and complaint
+      # payouts are held for review.
+      PAYOUT_HOLD_WINDOW_SEC: "3"
+      HIGH_PAYOUT_THRESHOLD_RUPIAH: "10000000"
+      # S3-compatible object store (fake-s3): exercises the real pkg/s3
+      # (minio-go, SigV4) upload path without external R2/MinIO credentials.
+      S3_ENDPOINT: fake-s3:8091
       S3_SECURE: "false"
       S3_REGION: auto
-      S3_ACCESS_KEY_ID: unused
-      S3_SECRET_ACCESS_KEY: unused
-      S3_BUCKET_NAME: unused
-      S3_PUBLIC_URL: http://unused/unused
+      S3_ACCESS_KEY_ID: e2e-s3-key
+      S3_SECRET_ACCESS_KEY: e2e-s3-secret
+      S3_BUCKET_NAME: e2e-bucket
+      S3_PUBLIC_URL: http://localhost:18091/e2e-bucket
     depends_on:
       migrate-ticketing:
         condition: service_completed_successfully
       kafka:
+        condition: service_healthy
+      fake-s3:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8082/api/events/health"]
@@ -240,6 +251,24 @@ services:
       timeout: 3s
       retries: 40
       start_period: 5s
+    networks: [e2e-net]
+
+  fake-s3:
+    build:
+      context: ..
+      dockerfile: docker/fake-s3.Dockerfile
+    image: ticketbus/e2e-fake-s3
+    container_name: e2e-fake-s3
+    ports:
+      - "18091:8091"
+    environment:
+      PORT: "8091"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8091/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
     networks: [e2e-net]
 
   fake-xendit:

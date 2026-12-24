@@ -8,10 +8,8 @@ import {
   registerOrganizer,
   waitForOrganizer,
   createEvent,
-  approveEvent,
   pollEventDetail,
   registerCustomer,
-  login,
 } from "./helpers.js";
 
 export const options = {
@@ -40,16 +38,10 @@ export function setup() {
     if (id) eventIDs.push(id);
   }
 
-  // 3. Admin login + approve all events
-  const admin = login(HOST, "admin@test.com", "admin123");
-  for (const id of eventIDs) {
-    approveEvent(HOST, admin.token, id);
-  }
-
-  // 4. Register a customer for polling event detail
+  // 3. Register a customer for polling event detail
   const pollCust = registerCustomer(HOST);
 
-  // 5. Poll each event until seats are initialized → collect ticket_type_ids
+  // 4. Poll each event until seats are initialized → collect ticket_type_ids
   const events = [];
   for (const id of eventIDs) {
     const tts = pollEventDetail(HOST, pollCust.token, id);
@@ -58,7 +50,7 @@ export function setup() {
     }
   }
 
-  // 6. Register 5 customers
+  // 5. Register 5 customers
   const customers = [];
   for (let i = 0; i < 5; i++) {
     customers.push(registerCustomer(HOST));

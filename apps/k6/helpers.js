@@ -78,6 +78,7 @@ export function waitForOrganizer(baseURL, token) {
   }
 }
 
+// Events publish immediately on create, so callers have no /approve step.
 export function createEvent(baseURL, token, name, qty) {
   const future = new Date(Date.now() + 30 * 86400000).toISOString();
   const futureEnd = new Date(Date.now() + 30 * 86400000 + 3 * 3600000).toISOString();
@@ -99,10 +100,6 @@ export function createEvent(baseURL, token, name, qty) {
   );
   if (res.status !== 200 && res.status !== 201) return null;
   return JSON.parse(res.body).data.id;
-}
-
-export function approveEvent(baseURL, adminToken, eventID) {
-  return http.post(`${baseURL}/api/events/${eventID}/approve`, null, authHeader(adminToken));
 }
 
 export function pollEventDetail(baseURL, token, eventID) {

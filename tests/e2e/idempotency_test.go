@@ -17,8 +17,7 @@ import (
 // of holding seats twice.
 func TestE2E_ReserveIdempotency(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	eventID, ticketTypes := env.publishedEvent(t)
 	tt := ticketTypes[0]
 	cust := env.registerCustomer(t)
 	key := fmt.Sprintf("e2e-%d", time.Now().UnixNano())

@@ -7,7 +7,6 @@ import {
   authAndJson,
   registerOrganizer,
   waitForOrganizer,
-  approveEvent,
   pollEventDetail,
   registerCustomer,
 } from "./helpers.js";
@@ -63,18 +62,7 @@ export function setup() {
     }
   }
 
-  // 3. Admin login + approve
-  const admin = http.post(
-    `${HOST}/api/auth/login`,
-    JSON.stringify({ email: "admin@test.com", password: "admin123" }),
-    { headers: { "Content-Type": "application/json" } },
-  );
-  const adminToken = JSON.parse(admin.body).data.access_token;
-  for (const id of eventIDs) {
-    approveEvent(HOST, adminToken, id);
-  }
-
-  // 4. Poll events for ticket_type_ids
+  // 3. Poll events for ticket_type_ids
   const pollCust = registerCustomer(HOST);
   const events = [];
   for (const id of eventIDs) {
@@ -84,7 +72,7 @@ export function setup() {
     }
   }
 
-  // 5. Register 50 customers
+  // 4. Register 50 customers
   const customers = [];
   for (let i = 0; i < 50; i++) {
     customers.push(registerCustomer(HOST));

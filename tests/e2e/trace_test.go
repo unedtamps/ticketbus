@@ -233,8 +233,7 @@ func kindOf(s tempoSpan) string { return strings.TrimPrefix(s.Kind, "SPAN_KIND_"
 // required in the search, since they land after the reserve request returns.
 func TestE2E_Trace_ReserveSpansBothServices(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	eventID, ticketTypes := env.publishedEvent(t)
 	cust := env.registerCustomer(t)
 	tt := ticketTypes[0]
 
@@ -285,8 +284,7 @@ func TestE2E_Trace_ReserveSpansBothServices(t *testing.T) {
 // child of that producer span across the Kafka hop.
 func TestE2E_Trace_KafkaHopStaysInOneTrace(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	eventID, ticketTypes := env.publishedEvent(t)
 	cust := env.registerCustomer(t)
 	tt := ticketTypes[0]
 

@@ -27,9 +27,8 @@ import (
 // a one-hour reservation TTL.
 func TestE2E_Expiry_WebhookExpiresBooking(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
 
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	eventID, ticketTypes := env.publishedEvent(t)
 	tt := ticketTypes[0]
 	availableBefore := tt.Available
 
@@ -58,9 +57,8 @@ func TestE2E_Expiry_WebhookExpiresBooking(t *testing.T) {
 // carrying a session id would be silently dropped.
 func TestE2E_Webhook_SessionMismatchIgnored(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
 
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	eventID, ticketTypes := env.publishedEvent(t)
 	tt := ticketTypes[0]
 
 	cust := env.registerCustomer(t)
@@ -85,9 +83,8 @@ func TestE2E_Webhook_SessionMismatchIgnored(t *testing.T) {
 // thing standing between an attacker and the transaction table.
 func TestE2E_Webhook_RejectsBadCallbackToken(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
 
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	eventID, ticketTypes := env.publishedEvent(t)
 	cust := env.registerCustomer(t)
 	bookingID := env.reserve(t, cust, eventID, ticketTypes[0].ID, 1, ticketTypes[0].PriceRupiah)
 	sessionID := env.payBooking(t, cust, bookingID)

@@ -66,25 +66,25 @@ func TestGateway_RequiresIdentity(t *testing.T) {
 }
 
 // TestE2E_FullBookingJourney walks the whole purchase path: an organizer creates
-// an event, an admin approves it, a customer reserves a ticket and pays, and the
-// booking ends up confirmed rather than pending.
+// an event (published immediately), a customer reserves a ticket and pays, and
+// the booking ends up confirmed rather than pending.
 func TestE2E_FullBookingJourney(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
 
-	// 1. EO creates an event, 2. admin approves it, seats initialise.
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	// 1. EO creates an event — it publishes immediately and its seats are
+	// seeded on create, so it is bookable with no approval step.
+	eventID, ticketTypes := env.publishedEvent(t)
 	tt := ticketTypes[0]
 
-	// 3. Customer reserves a ticket.
+	// 2. Customer reserves a ticket.
 	cust := env.registerCustomer(t)
 	bookingID := env.reserve(t, cust, eventID, tt.ID, 1, tt.PriceRupiah)
 	require.Equal(t, "pending", env.getBooking(t, cust, bookingID).Status)
 
-	// 4. Customer pays and the gateway reports success.
+	// 3. Customer pays and the gateway reports success.
 	env.settleBooking(t, cust, bookingID)
 
-	// 5. The booking is no longer pending.
+	// 4. The booking is no longer pending.
 	confirmed := env.getBooking(t, cust, bookingID)
 	assert.Equal(t, "confirmed", confirmed.Status)
 	assert.Equal(t, "completed", env.paymentStatus(t, cust, bookingID))
@@ -95,9 +95,8 @@ func TestE2E_FullBookingJourney(t *testing.T) {
 // (session id in data.payment_session_id) and not just our own envelope.
 func TestE2E_Webhook_RealGatewayPayload(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
 
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	eventID, ticketTypes := env.publishedEvent(t)
 	cust := env.registerCustomer(t)
 	tt := ticketTypes[0]
 

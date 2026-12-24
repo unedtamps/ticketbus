@@ -26,7 +26,6 @@ import (
 // gateway accepted, and checks the seat ledger balances.
 func TestE2E_ConcurrentReservations_NoOversell(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
 
 	// VIP holds 20 seats in the fixture, so compete for the GA type (80 seats)
 	// with 10 customers each trying to take 12 — three can win, the rest must be
@@ -36,10 +35,10 @@ func TestE2E_ConcurrentReservations_NoOversell(t *testing.T) {
 
 	ev := env.createEvent(t, env.registerEO(t), 100)
 	eventID := ev.Event.ID
-	env.approveEvent(t, eventID, admin)
 
-	// Wait for seats, then pick the ticket type with the largest capacity so the
-	// contention maths is about reservations, not about a 20-seat ceiling.
+	// Seats are seeded on create, so pick the ticket type with the largest
+	// capacity to make the contention maths about reservations, not about a
+	// 20-seat ceiling.
 	var chosen *ticketType
 	pollFor(t, 30*pollInterval, pollInterval, func() bool {
 		for i, tt := range env.fetchEvent(t, eventID).TicketTypes {
@@ -50,7 +49,7 @@ func TestE2E_ConcurrentReservations_NoOversell(t *testing.T) {
 			}
 		}
 		return chosen != nil && chosen.Available > 0
-	}, "seat init after approval")
+	}, "seat init on create")
 	require.NotNil(t, chosen)
 
 	ttID, price, capacity := chosen.ID, chosen.PriceRupiah, chosen.Available

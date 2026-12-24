@@ -13,9 +13,11 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -48,6 +50,11 @@ const (
 	// hops through Kafka and three containers, so polling is cheap relative to
 	// the latency being waited on.
 	pollInterval = 500 * time.Millisecond
+
+	// payoutHoldGrace pads PAYOUT_HOLD_WINDOW_SEC ("3" in
+	// docker-compose.e2e.yml). Tests wait until now is past end_at + this, so a
+	// payout request can never race the hold window on a slow clock.
+	payoutHoldGrace = 4 * time.Second
 )
 
 // doJSON sends a JSON request through the gateway and returns status and body.
@@ -216,7 +223,9 @@ type eventDetail struct {
 	TicketTypes []ticketType `json:"ticket_types"`
 }
 
-// createEvent creates a pending event as the given organizer.
+// createEvent creates a published event as the given organizer. Publishing is
+// immediate now: there is no admin approval step, and the seats are seeded in
+// the same request, so the event is bookable as soon as it returns.
 func (env *TestEnv) createEvent(t *testing.T, eo account, capacity int) eventDetail {
 	t.Helper()
 	// Reservations require a started event, so the window opens an hour ago.
@@ -224,9 +233,9 @@ func (env *TestEnv) createEvent(t *testing.T, eo account, capacity int) eventDet
 		time.Now().Add(-time.Hour), time.Now().Add(30*24*time.Hour))
 }
 
-// createEventAt creates a pending event with explicit start/end times. Payout
-// tests create an event whose end_at is already in the past; reserve only
-// checks that the event is published.
+// createEventAt creates a published event with explicit start/end times. Payout
+// tests create an event that ends soon and then wait past the payout hold
+// window; reserve only checks that the event is published and started.
 func (env *TestEnv) createEventAt(t *testing.T, eo account, capacity int, startAt, endAt time.Time) eventDetail {
 	t.Helper()
 	status, body, err := env.doJSON(http.MethodPost, "/api/events", map[string]interface{}{
@@ -250,22 +259,13 @@ func (env *TestEnv) createEventAt(t *testing.T, eo account, capacity int, startA
 		Status string `json:"status"`
 	}
 	require.NoError(t, decodeData(body, &ev), "create event: %s", body)
-	require.Equal(t, "pending", ev.Status)
+	require.Equal(t, "published", ev.Status, "events publish on create: %s", body)
 
 	return eventDetail{Event: struct {
 		ID     string `json:"id"`
 		Title  string `json:"title"`
 		Status string `json:"status"`
 	}{ID: ev.ID, Status: ev.Status}}
-}
-
-// approveEvent approves an event as the admin, exercising role propagation
-// through forward-auth.
-func (env *TestEnv) approveEvent(t *testing.T, eventID string, admin account) {
-	t.Helper()
-	status, body, err := env.doJSON(http.MethodPost, "/api/events/"+eventID+"/approve", nil, bearer(admin))
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, status, "approve: %s", body)
 }
 
 // fetchEvent reads an event with its ticket types and live availability.
@@ -280,18 +280,18 @@ func (env *TestEnv) fetchEvent(t *testing.T, eventID string) eventDetail {
 	return detail
 }
 
-// approvedEvent creates and approves an event, then waits until its seats are
-// initialised. Returns the event id and its ticket types.
-func (env *TestEnv) approvedEvent(t *testing.T, admin account) (string, []ticketType) {
+// publishedEvent creates a published event (no approval step) and returns its
+// id with its ticket types. Seats are seeded on create; the poll only proves
+// the ticket types are readable.
+func (env *TestEnv) publishedEvent(t *testing.T) (string, []ticketType) {
 	t.Helper()
 	ev := env.createEvent(t, env.registerEO(t), 100)
-	env.approveEvent(t, ev.Event.ID, admin)
 
 	var detail eventDetail
 	pollFor(t, 30*time.Second, 500*time.Millisecond, func() bool {
 		detail = env.fetchEvent(t, ev.Event.ID)
 		return len(detail.TicketTypes) > 0 && detail.TicketTypes[0].Available > 0
-	}, "seat init after approval")
+	}, "seat init on create")
 
 	require.NotEmpty(t, detail.TicketTypes)
 	return ev.Event.ID, detail.TicketTypes
@@ -514,14 +514,69 @@ func (env *TestEnv) settleBooking(t *testing.T, cust account, bookingID string) 
 		"duplicate webhook must not change the transaction")
 }
 
+// payoutState is the aggregate payout view from GET /api/events/{id}/payout
+// (and its admin twin). It carries the review material too, so the admin
+// detail assertions read from the same struct as the organizer's status.
 type payoutState struct {
-	EventID       string `json:"event_id"`
-	Status        string `json:"status"`
-	AmountRupiah  int64  `json:"amount_rupiah"`
-	Attempts      int    `json:"attempts"`
-	ProviderRef   string `json:"provider_ref"`
-	FailureReason string `json:"failure_reason"`
-	CompletedAt   string `json:"completed_at"`
+	EventID             string           `json:"event_id"`
+	Status              string           `json:"status"`
+	AmountRupiah        int64            `json:"amount_rupiah"`
+	Attempts            int              `json:"attempts"`
+	AttemptList         []payoutAttempt  `json:"attempts_list"`
+	ProviderRef         string           `json:"provider_ref"`
+	FailureReason       string           `json:"failure_reason"`
+	CompletedAt         string           `json:"completed_at"`
+	ReviewReasons       []string         `json:"review_reasons"`
+	ReviewNote          string           `json:"review_note"`
+	OpenComplaintsCount int              `json:"open_complaints_count"`
+	EvidenceSubmissions []payoutEvidence `json:"evidence_submissions"`
+	PayoutEligible      bool             `json:"payout_eligible"`
+}
+
+// payoutAttempt is one attempt inside payoutState.AttemptList.
+type payoutAttempt struct {
+	Attempt       int      `json:"attempt"`
+	Status        string   `json:"status"`
+	AmountRupiah  int64    `json:"amount_rupiah"`
+	ProviderRef   string   `json:"provider_ref"`
+	FailureReason string   `json:"failure_reason"`
+	ReviewReasons []string `json:"review_reasons"`
+	ReviewNote    string   `json:"review_note"`
+	RequestedAt   string   `json:"requested_at"`
+}
+
+// payoutEvidence is one proof submission for a held payout.
+type payoutEvidence struct {
+	ID            string   `json:"id"`
+	AttemptID     string   `json:"attempt_id"`
+	EventID       string   `json:"event_id"`
+	Round         int      `json:"round"`
+	Clarification string   `json:"clarification"`
+	ImageURLs     []string `json:"image_urls"`
+	AdminNote     string   `json:"admin_note"`
+	SubmittedAt   string   `json:"submitted_at"`
+}
+
+// payoutRequestState is the 202 body of POST /api/events/{id}/payout.
+type payoutRequestState struct {
+	AttemptID     string   `json:"attempt_id"`
+	EventID       string   `json:"event_id"`
+	Attempt       int      `json:"attempt"`
+	Status        string   `json:"status"`
+	ReviewReasons []string `json:"review_reasons"`
+	RequestedAt   string   `json:"requested_at"`
+}
+
+// complaintState is one buyer complaint as the API returns it.
+type complaintState struct {
+	ID          string `json:"id"`
+	EventID     string `json:"event_id"`
+	BookingID   string `json:"booking_id"`
+	UserID      string `json:"user_id"`
+	Reason      string `json:"reason"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	CreatedAt   string `json:"created_at"`
 }
 
 // setPayoutAccount saves the organizer's bank destination.
@@ -543,6 +598,166 @@ func (env *TestEnv) requestPayout(t *testing.T, eo account, eventID string) (int
 		http.MethodPost, "/api/events/"+eventID+"/payout", nil, bearer(eo))
 	require.NoError(t, err)
 	return status, body
+}
+
+// requestPayoutState asks for a payout and decodes the 202 body, whose status
+// is "pending" when the attempt went to the gateway and "needs_proof" when a
+// risk trigger held it for review.
+func (env *TestEnv) requestPayoutState(t *testing.T, eo account, eventID string) payoutRequestState {
+	t.Helper()
+	status, body := env.requestPayout(t, eo, eventID)
+	require.Equal(t, http.StatusAccepted, status, "request payout: %s", body)
+
+	var out payoutRequestState
+	require.NoError(t, decodeData(body, &out), "request payout: %s", body)
+	require.NotEmpty(t, out.AttemptID, "request payout: %s", body)
+	return out
+}
+
+// fileComplaint files a buyer complaint against an event (POST
+// /api/events/{id}/complaints) and returns the created complaint.
+func (env *TestEnv) fileComplaint(t *testing.T, cust account, eventID, reason, description string) complaintState {
+	t.Helper()
+	status, body, err := env.doJSON(http.MethodPost, "/api/events/"+eventID+"/complaints", map[string]interface{}{
+		"reason": reason, "description": description,
+	}, bearer(cust))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, status, "file complaint: %s", body)
+
+	var out complaintState
+	require.NoError(t, decodeData(body, &out), "file complaint: %s", body)
+	require.Equal(t, reason, out.Reason, "file complaint: %s", body)
+	require.Equal(t, "open", out.Status, "a fresh complaint is open: %s", body)
+	return out
+}
+
+// minimalPNG is a real 1x1 transparent PNG. The service sniffs the uploaded
+// bytes and only accepts image/jpeg, image/png or image/webp, so the payload
+// has to be an actual image rather than a bare signature.
+var minimalPNG = func() []byte {
+	b, err := base64.StdEncoding.DecodeString(
+		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if err != nil {
+		panic(err)
+	}
+	return b
+}()
+
+// doMultipart posts multipart/form-data through the gateway. files are sent
+// under fileField with distinct filenames; fields are plain text parts.
+func (env *TestEnv) doMultipart(
+	t *testing.T, path string, headers map[string]string,
+	fields map[string]string, fileField string, files [][]byte,
+) (int, []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		require.NoError(t, mw.WriteField(k, v))
+	}
+	for i, f := range files {
+		part, err := mw.CreateFormFile(fileField, fmt.Sprintf("proof-%d.png", i))
+		require.NoError(t, err)
+		_, err = part.Write(f)
+		require.NoError(t, err)
+	}
+	require.NoError(t, mw.Close())
+
+	req, err := http.NewRequest(http.MethodPost, env.url(path), &buf)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := env.client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, out
+}
+
+// submitPayoutProof uploads numImages valid PNGs plus a clarification (POST
+// /api/events/{id}/payout/proof). The attempt moves needs_proof → under_review
+// and the returned evidence carries its allotted round.
+func (env *TestEnv) submitPayoutProof(
+	t *testing.T, eo account, eventID, clarification string, numImages int,
+) payoutEvidence {
+	t.Helper()
+	require.Greater(t, numImages, 0, "a proof submission needs at least one image")
+
+	files := make([][]byte, numImages)
+	for i := range files {
+		files[i] = minimalPNG
+	}
+	status, body := env.doMultipart(
+		t, "/api/events/"+eventID+"/payout/proof", bearer(eo),
+		map[string]string{"clarification": clarification}, "images", files)
+	require.Equal(t, http.StatusOK, status, "submit payout proof: %s", body)
+
+	var out payoutEvidence
+	require.NoError(t, decodeData(body, &out), "submit payout proof: %s", body)
+	require.Len(t, out.ImageURLs, numImages, "submit payout proof: %s", body)
+	return out
+}
+
+// adminApprovePayout releases a held payout and returns its new status
+// ("pending" once it is dispatched to the payment service).
+func (env *TestEnv) adminApprovePayout(t *testing.T, admin account, eventID string) string {
+	t.Helper()
+	status, body, err := env.doJSON(
+		http.MethodPost, "/api/admin/events/"+eventID+"/payout/approve", nil, bearer(admin))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, status, "admin approve payout: %s", body)
+	return decodePayoutDecision(t, body)
+}
+
+// adminRequestMoreProof sends a held payout back to the organizer with a note.
+func (env *TestEnv) adminRequestMoreProof(t *testing.T, admin account, eventID, note string) string {
+	t.Helper()
+	status, body, err := env.doJSON(
+		http.MethodPost, "/api/admin/events/"+eventID+"/payout/request-proof",
+		map[string]string{"note": note}, bearer(admin))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, status, "admin request proof: %s", body)
+	return decodePayoutDecision(t, body)
+}
+
+// adminRejectPayout rejects a held payout as fraud: the attempt is rejected and
+// the event is cancelled, which cascades to every confirmed booking.
+func (env *TestEnv) adminRejectPayout(t *testing.T, admin account, eventID, reason string) string {
+	t.Helper()
+	status, body, err := env.doJSON(
+		http.MethodPost, "/api/admin/events/"+eventID+"/payout/reject",
+		map[string]string{"reason": reason}, bearer(admin))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, status, "admin reject payout: %s", body)
+	return decodePayoutDecision(t, body)
+}
+
+// adminGetPayoutDetail reads the admin payout view: attempt, complaints and every
+// proof submission, which is what the review screen shows.
+func (env *TestEnv) adminGetPayoutDetail(t *testing.T, admin account, eventID string) payoutState {
+	t.Helper()
+	status, body, err := env.doJSON(
+		http.MethodGet, "/api/admin/events/"+eventID+"/payout", nil, bearer(admin))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, status, "admin payout detail: %s", body)
+
+	var out payoutState
+	require.NoError(t, decodeData(body, &out), "admin payout detail: %s", body)
+	return out
+}
+
+// decodePayoutDecision unwraps the {"status":…} body of an admin verdict.
+func decodePayoutDecision(t *testing.T, body []byte) string {
+	t.Helper()
+	var out struct {
+		Status string `json:"status"`
+	}
+	require.NoError(t, decodeData(body, &out), "payout decision: %s", body)
+	require.NotEmpty(t, out.Status, "payout decision: %s", body)
+	return out.Status
 }
 
 // payoutStatus reads the payout state for an event.
@@ -661,20 +876,20 @@ func (env *TestEnv) confirmPayout(t *testing.T, eo account, eventID, outcome, wa
 	return env.payoutStatus(t, eo, eventID)
 }
 
-// endedEventWithSales creates an event that sold tickets through fake-xendit
-// and has just ended — the precondition for requesting a payout — and returns
-// the event id with the ticket type that was sold.
-func (env *TestEnv) endedEventWithSales(t *testing.T, admin, eo account, tickets int) (string, ticketType) {
+// soldEvent creates an event that ends soon and sells tickets for it through
+// fake-xendit while it is still live. It returns the event id, the sold ticket
+// type, the event's end time, and the buyer behind the settled booking — the
+// material a payout or complaint test needs.
+func (env *TestEnv) soldEvent(t *testing.T, eo account, tickets int) (string, ticketType, time.Time, account, string) {
 	t.Helper()
 	endAt := time.Now().Add(90 * time.Second)
 	ev := env.createEventAt(t, eo, 100, time.Now().Add(-time.Hour), endAt)
-	env.approveEvent(t, ev.Event.ID, admin)
 
 	var detail eventDetail
 	pollFor(t, 30*time.Second, 500*time.Millisecond, func() bool {
 		detail = env.fetchEvent(t, ev.Event.ID)
 		return len(detail.TicketTypes) > 0 && detail.TicketTypes[0].Available > 0
-	}, "seat init after approval")
+	}, "seat init on create")
 	require.NotEmpty(t, detail.TicketTypes)
 	tt := detail.TicketTypes[0]
 
@@ -682,12 +897,27 @@ func (env *TestEnv) endedEventWithSales(t *testing.T, admin, eo account, tickets
 	bookingID := env.reserve(t, cust, ev.Event.ID, tt.ID, tickets, tt.PriceRupiah)
 	env.settleBooking(t, cust, bookingID)
 
-	// The event must be over before its earnings can be paid out.
-	pollFor(t, 2*time.Minute, time.Second, func() bool {
-		return time.Now().After(endAt)
-	}, "event to end")
+	return ev.Event.ID, tt, endAt, cust, bookingID
+}
 
-	return ev.Event.ID, tt
+// waitPastHoldWindow blocks until end_at plus the configured payout hold window
+// (3s in the e2e stack, padded to payoutHoldGrace) has passed. Payouts requested
+// before then are rejected with a hold-window conflict by design.
+func (env *TestEnv) waitPastHoldWindow(t *testing.T, endAt time.Time) {
+	t.Helper()
+	pollFor(t, 3*time.Minute, time.Second, func() bool {
+		return time.Now().After(endAt.Add(payoutHoldGrace))
+	}, "event to end and its payout hold window to close")
+}
+
+// endedEventWithSales creates an event that sold tickets through fake-xendit
+// and whose end plus payout hold window has passed — the precondition for
+// requesting a payout — and returns the event id with the ticket type sold.
+func (env *TestEnv) endedEventWithSales(t *testing.T, eo account, tickets int) (string, ticketType) {
+	t.Helper()
+	eventID, tt, endAt, _, _ := env.soldEvent(t, eo, tickets)
+	env.waitPastHoldWindow(t, endAt)
+	return eventID, tt
 }
 
 // cancelEvent cancels an event as its owning organizer.

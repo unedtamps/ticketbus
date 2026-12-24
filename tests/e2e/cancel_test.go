@@ -22,18 +22,16 @@ import (
 // public API and this suite is deliberately black-box.
 func TestE2E_EventCancelCascade(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
 
 	eo := env.registerEO(t)
 	ev := env.createEvent(t, eo, 100)
 	eventID := ev.Event.ID
-	env.approveEvent(t, eventID, admin)
 
 	var ticketTypes []ticketType
 	pollFor(t, 30*time.Second, 500*time.Millisecond, func() bool {
 		ticketTypes = env.fetchEvent(t, eventID).TicketTypes
 		return len(ticketTypes) > 0 && ticketTypes[0].Available > 0
-	}, "seat init after approval")
+	}, "seat init on create")
 	require.NotEmpty(t, ticketTypes)
 	tt := ticketTypes[0]
 	availableBefore := tt.Available
@@ -60,18 +58,16 @@ func TestE2E_EventCancelCascade(t *testing.T) {
 // it stays cancelled and the seats stay released.
 func TestE2E_EventCancel_CancelBeforeConfirm(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
 
 	eo := env.registerEO(t)
 	ev := env.createEvent(t, eo, 100)
 	eventID := ev.Event.ID
-	env.approveEvent(t, eventID, admin)
 
 	var ticketTypes []ticketType
 	pollFor(t, 30*time.Second, 500*time.Millisecond, func() bool {
 		ticketTypes = env.fetchEvent(t, eventID).TicketTypes
 		return len(ticketTypes) > 0 && ticketTypes[0].Available > 0
-	}, "seat init after approval")
+	}, "seat init on create")
 	require.NotEmpty(t, ticketTypes)
 	tt := ticketTypes[0]
 	availableBefore := tt.Available
@@ -99,18 +95,16 @@ func TestE2E_EventCancel_CancelBeforeConfirm(t *testing.T) {
 // TestE2E_EventCancel_Idempotent verifies a repeated cancellation is a no-op.
 func TestE2E_EventCancel_Idempotent(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
 
 	eo := env.registerEO(t)
 	ev := env.createEvent(t, eo, 100)
 	eventID := ev.Event.ID
-	env.approveEvent(t, eventID, admin)
 
 	var ticketTypes []ticketType
 	pollFor(t, 30*time.Second, 500*time.Millisecond, func() bool {
 		ticketTypes = env.fetchEvent(t, eventID).TicketTypes
 		return len(ticketTypes) > 0 && ticketTypes[0].Available > 0
-	}, "seat init after approval")
+	}, "seat init on create")
 	require.NotEmpty(t, ticketTypes)
 	tt := ticketTypes[0]
 	availableBefore := tt.Available

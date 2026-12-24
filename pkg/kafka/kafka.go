@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
@@ -397,7 +398,91 @@ func (c *Consumer) Close() error {
 	return c.reader.Close()
 }
 
-// EnsureTopics creates topics if they do not exist.
+// Defaults for the EnsureTopics retry loop. A KRaft broker accepts TCP
+// connections before it has elected a controller, then resets them, so a
+// single dial attempt during cluster startup fails for reasons that clear up
+// on their own within a few seconds.
+const (
+	ensureTopicsMaxAttempts = 10
+	ensureTopicsMaxWait     = 15 * time.Second
+)
+
+// ensureTopicsBackoff is the wait after the nth failed attempt. It ramps up and
+// then stays capped, so a broker that is still forming its quorum gets time to
+// settle without keeping startup waiting for long.
+func ensureTopicsBackoff(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	switch attempt {
+	case 1:
+		return 250 * time.Millisecond
+	case 2:
+		return 500 * time.Millisecond
+	case 3:
+		return time.Second
+	case 4:
+		return 1500 * time.Millisecond
+	default:
+		return 2 * time.Second
+	}
+}
+
+// ensureTopicsRetrier holds the retry knobs for EnsureTopics. Tests replace
+// attempt and sleep to exercise the loop without a broker or real waits.
+type ensureTopicsRetrier struct {
+	attempt     func(broker string) error
+	sleep       func(time.Duration)
+	maxAttempts int
+	maxWait     time.Duration
+}
+
+// run tries attempt across the usable brokers, rotating through them, until one
+// call succeeds, the attempt budget is spent, or the next wait would exceed
+// maxWait. It returns the last error when every attempt failed.
+func (r ensureTopicsRetrier) run(brokers []string) error {
+	usable := make([]string, 0, len(brokers))
+	for _, broker := range brokers {
+		if strings.TrimSpace(broker) != "" {
+			usable = append(usable, broker)
+		}
+	}
+	if len(usable) == 0 {
+		return errors.New("no kafka brokers configured, cannot create topics")
+	}
+
+	maxAttempts := r.maxAttempts
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+
+	start := time.Now()
+	var lastErr error
+	attempts := 0
+	for i := 0; i < maxAttempts; i++ {
+		broker := usable[i%len(usable)]
+		attempts++
+		lastErr = r.attempt(broker)
+		if lastErr == nil {
+			return nil
+		}
+		if i == maxAttempts-1 {
+			break
+		}
+
+		delay := ensureTopicsBackoff(attempts)
+		if r.maxWait > 0 && time.Since(start)+delay >= r.maxWait {
+			break
+		}
+		if r.sleep != nil {
+			r.sleep(delay)
+		}
+	}
+
+	return fmt.Errorf("gave up after %d attempt(s): %w", attempts, lastErr)
+}
+
+// ensureTopicsOnce dials one broker and creates the topics in a single pass.
 //
 // replicas is treated as an upper bound and clamped to the number of brokers
 // actually present in the cluster. A single-broker dev or test cluster would
@@ -405,14 +490,14 @@ func (c *Consumer) Close() error {
 // topic missing and its consumer silently starved of events.
 //
 // Already-exists is the only outcome swallowed. Every other error is returned so
-// the caller can fail startup instead of running with topics that were never
-// created.
-func EnsureTopics(brokers []string, topics []string, partitions, replicas int) error {
-	conn, err := kafkago.Dial("tcp", brokers[0])
+// the caller can retry it or fail startup instead of running with topics that
+// were never created.
+func ensureTopicsOnce(broker string, topics []string, partitions, replicas int) error {
+	conn, err := kafkago.Dial("tcp", broker)
 	if err != nil {
 		return fmt.Errorf("failed to dial kafka: %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	clusterBrokers, err := conn.Brokers()
 	if err != nil {
@@ -437,7 +522,7 @@ func EnsureTopics(brokers []string, topics []string, partitions, replicas int) e
 	if err != nil {
 		return fmt.Errorf("failed to dial controller: %w", err)
 	}
-	defer controllerConn.Close()
+	defer func() { _ = controllerConn.Close() }()
 
 	for _, topic := range topics {
 		topicConfig := kafkago.TopicConfig{
@@ -453,5 +538,26 @@ func EnsureTopics(brokers []string, topics []string, partitions, replicas int) e
 		}
 	}
 
+	return nil
+}
+
+// EnsureTopics creates topics if they do not exist.
+//
+// It retries a transient failure (broker still electing its controller quorum,
+// connection reset during startup) a bounded number of times, rotating across
+// the configured brokers with a capped backoff, before returning the last
+// error. That keeps a service from exiting on a race with cluster startup.
+func EnsureTopics(brokers []string, topics []string, partitions, replicas int) error {
+	r := ensureTopicsRetrier{
+		attempt: func(broker string) error {
+			return ensureTopicsOnce(broker, topics, partitions, replicas)
+		},
+		sleep:       time.Sleep,
+		maxAttempts: ensureTopicsMaxAttempts,
+		maxWait:     ensureTopicsMaxWait,
+	}
+	if err := r.run(brokers); err != nil {
+		return fmt.Errorf("failed to ensure kafka topics: %w", err)
+	}
 	return nil
 }

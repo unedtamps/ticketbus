@@ -17,27 +17,20 @@ import (
 	"github.com/unedtamps/ticketbus/service/ticketing/internal/domain"
 )
 
-// defaultPageSize is the page size used when the client omits ?limit.
 const defaultPageSize = 10
 
-// maxPageSize caps a client-supplied ?limit. Without it any caller could ask
-// for the entire table in one request.
 const maxPageSize = 100
 
-// EventHandler handles HTTP requests for the event service.
 type EventHandler struct {
 	svc      *event.EventService
 	images   domain.ImageStorage
 	validate *validator.Validate
 }
 
-// NewEventHandler creates a new EventHandler.
 func NewEventHandler(svc *event.EventService, images domain.ImageStorage) *EventHandler {
 	return &EventHandler{svc: svc, images: images, validate: validator.New()}
 }
 
-// imageURL resolves an event's photo URL; events without a photo get an empty
-// string so the JSON field is omitted.
 func (h *EventHandler) imageURL(e *domain.Event) string {
 	if e.ImageKey == "" {
 		return ""
@@ -45,7 +38,6 @@ func (h *EventHandler) imageURL(e *domain.Event) string {
 	return h.images.PublicURL(e.ImageKey)
 }
 
-// CreateEvent handles POST /events.
 func (h *EventHandler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 	var req CreateEventRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -97,7 +89,6 @@ func (h *EventHandler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 	sharedhttp.Created(w, h.eventResponse(event))
 }
 
-// UpdateEvent handles PUT /events/:id.
 func (h *EventHandler) UpdateEvent(w http.ResponseWriter, r *http.Request) {
 	eventID := chi.URLParam(r, "id")
 	var req UpdateEventRequest
@@ -140,8 +131,6 @@ func (h *EventHandler) UpdateEvent(w http.ResponseWriter, r *http.Request) {
 	sharedhttp.OK(w, h.eventResponse(event))
 }
 
-// eventResponse maps an event onto the wire shape, including the resolved
-// image URL. Single place so the cancel paths and the CRUD paths cannot drift.
 func (h *EventHandler) eventResponse(event *domain.Event) EventResponse {
 	return EventResponse{
 		ID:            event.ID,
@@ -161,7 +150,6 @@ func (h *EventHandler) eventResponse(event *domain.Event) EventResponse {
 	}
 }
 
-// CancelEvent handles POST /events/:id/cancel (organizer).
 func (h *EventHandler) CancelEvent(w http.ResponseWriter, r *http.Request) {
 	eventID := chi.URLParam(r, "id")
 	userID := sharedhttp.UserIDFromContext(r.Context())
@@ -171,10 +159,6 @@ func (h *EventHandler) CancelEvent(w http.ResponseWriter, r *http.Request) {
 			sharedhttp.NotFound(w, err.Error())
 			return
 		}
-		// An ended event is not an invalid request — it is a request the
-		// organizer is not allowed to make. 403 makes that distinction clear
-		// so the dashboard can point them at support instead of showing a
-		// validation error.
 		if errors.Is(err, domain.ErrCancelAfterEnd) {
 			sharedhttp.Error(w, http.StatusForbidden, err.Error())
 			return
@@ -183,16 +167,12 @@ func (h *EventHandler) CancelEvent(w http.ResponseWriter, r *http.Request) {
 			sharedhttp.BadRequest(w, err.Error())
 			return
 		}
-		// A database failure here means the cancellation did not land: 500
-		// tells the client to retry instead of pretending it worked.
 		sharedhttp.InternalServerError(w, "failed to cancel event")
 		return
 	}
 	sharedhttp.OK(w, h.eventResponse(event))
 }
 
-// AdminCancelEvent handles POST /api/admin/events/:id/cancel. It is the only
-// way to cancel an event that has already ended.
 func (h *EventHandler) AdminCancelEvent(w http.ResponseWriter, r *http.Request) {
 	eventID := chi.URLParam(r, "id")
 	event, err := h.svc.CancelEventAsAdmin(r.Context(), eventID)
@@ -211,9 +191,6 @@ func (h *EventHandler) AdminCancelEvent(w http.ResponseWriter, r *http.Request) 
 	sharedhttp.OK(w, h.eventResponse(event))
 }
 
-// ReprocessCancellation handles POST /events/:id/cancel-reprocess (EO or
-// admin). It re-publishes event.cancelled so pending bookings and late
-// payments of the cancelled event are reconciled.
 func (h *EventHandler) ReprocessCancellation(w http.ResponseWriter, r *http.Request) {
 	eventID := chi.URLParam(r, "id")
 	userID := sharedhttp.UserIDFromContext(r.Context())
@@ -235,8 +212,6 @@ func (h *EventHandler) ReprocessCancellation(w http.ResponseWriter, r *http.Requ
 			sharedhttp.BadRequest(w, err.Error())
 			return
 		}
-		// The reprocess row did not land — 500 asks the caller to retry rather
-		// than reporting a reconcile that never happened.
 		sharedhttp.InternalServerError(w, "failed to reprocess cancellation")
 		return
 	}
@@ -247,7 +222,6 @@ func (h *EventHandler) ReprocessCancellation(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// GetEvent handles GET /events/:id.
 func (h *EventHandler) GetEvent(w http.ResponseWriter, r *http.Request) {
 	eventID := chi.URLParam(r, "id")
 	event, types, err := h.svc.GetEvent(r.Context(), eventID)
@@ -274,7 +248,6 @@ func (h *EventHandler) GetEvent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ListPublished handles GET /events.
 func (h *EventHandler) ListPublished(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 {
@@ -296,11 +269,6 @@ func (h *EventHandler) ListPublished(w http.ResponseWriter, r *http.Request) {
 	sharedhttp.OK(w, EventListResponse{Events: resp, Total: total})
 }
 
-// ListMyEvents handles GET /events/mine.
-//
-// Keyset-paginated on (created_at, id) descending: pass ?cursor from the
-// previous response's next_cursor. Each page carries the whole-account summary
-// so the dashboard header does not shrink to the visible page.
 func (h *EventHandler) ListMyEvents(w http.ResponseWriter, r *http.Request) {
 	userID := sharedhttp.UserIDFromContext(r.Context())
 
@@ -371,7 +339,6 @@ func (h *EventHandler) ListMyEvents(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ListAll handles GET /admin/events (all events with optional status filter).
 func (h *EventHandler) ListAll(w http.ResponseWriter, r *http.Request) {
 	status := r.URL.Query().Get("status")
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -438,7 +405,6 @@ func (h *EventHandler) UploadEventPhoto(w http.ResponseWriter, r *http.Request) 
 	sharedhttp.OK(w, map[string]string{"image_url": imageURL})
 }
 
-// GetPayoutAccount handles GET /api/payout-account (EO).
 func (h *EventHandler) GetPayoutAccount(w http.ResponseWriter, r *http.Request) {
 	userID := sharedhttp.UserIDFromContext(r.Context())
 	acct, err := h.svc.GetPayoutAccount(r.Context(), userID)
@@ -459,7 +425,6 @@ func (h *EventHandler) GetPayoutAccount(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// SetPayoutAccount handles PUT /api/payout-account (EO).
 func (h *EventHandler) SetPayoutAccount(w http.ResponseWriter, r *http.Request) {
 	var req PayoutAccountRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -491,8 +456,6 @@ func (h *EventHandler) SetPayoutAccount(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// nonNil returns an empty slice for nil, so review_reasons serialises as []
-// instead of null and the UI can iterate it unconditionally.
 func nonNil(in []string) []string {
 	if in == nil {
 		return []string{}
@@ -500,7 +463,6 @@ func nonNil(in []string) []string {
 	return in
 }
 
-// attemptResponse maps one payout attempt onto the wire shape.
 func attemptResponse(a domain.EventPayoutAttempt) PayoutAttemptResponse {
 	return PayoutAttemptResponse{
 		EventID:               a.EventID,
@@ -520,7 +482,6 @@ func attemptResponse(a domain.EventPayoutAttempt) PayoutAttemptResponse {
 	}
 }
 
-// complaintResponse maps one complaint onto the wire shape.
 func complaintResponse(c domain.EventComplaint) EventComplaintResponse {
 	return EventComplaintResponse{
 		ID:          c.ID,
@@ -535,7 +496,6 @@ func complaintResponse(c domain.EventComplaint) EventComplaintResponse {
 	}
 }
 
-// evidenceResponse maps one proof submission, resolving its image keys to URLs.
 func (h *EventHandler) evidenceResponse(ev domain.PayoutEvidence) PayoutEvidenceResponse {
 	urls := make([]string, 0, len(ev.ImageKeys))
 	for _, key := range ev.ImageKeys {
@@ -553,8 +513,6 @@ func (h *EventHandler) evidenceResponse(ev domain.PayoutEvidence) PayoutEvidence
 	}
 }
 
-// payoutSummaryResponse maps the aggregate payout state plus its review
-// material onto the wire shape.
 func (h *EventHandler) payoutSummaryResponse(summary *domain.EventPayoutSummary) EventPayoutSummaryResponse {
 	attempts := make([]PayoutAttemptResponse, 0, len(summary.AttemptsList))
 	for _, a := range summary.AttemptsList {
@@ -641,7 +599,6 @@ func (h *EventHandler) AdminGetPayout(w http.ResponseWriter, r *http.Request) {
 // file is sniffed from its bytes, not trusted from the filename.
 func (h *EventHandler) SubmitPayoutProof(w http.ResponseWriter, r *http.Request) {
 	eventID := chi.URLParam(r, "id")
-	// 5 images × 5 MB plus multipart overhead.
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
 	if err := r.ParseMultipartForm(5 << 20); err != nil {
 		sharedhttp.BadRequest(w, "invalid or oversized upload")

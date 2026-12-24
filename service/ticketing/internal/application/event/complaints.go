@@ -10,18 +10,10 @@ import (
 	"github.com/unedtamps/ticketbus/service/ticketing/internal/domain"
 )
 
-// complaintWindow returns the interval in which a buyer may complain about an
-// event: from its start until the hold window after its end. The same window
-// gates the payout, so money never leaves before buyers had their say.
 func (s *EventService) complaintWindow(event *domain.Event) (time.Time, time.Time) {
 	return event.StartAt, event.EndAt.Add(s.holdWindow)
 }
 
-// CreateComplaint files a buyer complaint against a finished event.
-//
-// Only a confirmed booker may complain, one complaint per event, and only
-// between start_at and end_at + holdWindow. An open complaint holds the payout
-// until an admin resolves it.
 func (s *EventService) CreateComplaint(
 	ctx context.Context,
 	eventID, userID, reason, description string,
@@ -67,9 +59,6 @@ func (s *EventService) CreateComplaint(
 	return complaint, nil
 }
 
-// GetComplaintState returns the customer's view of the complaint window: the
-// complaint they already filed (if any), whether they may file now, and when
-// the window opens and closes.
 func (s *EventService) GetComplaintState(
 	ctx context.Context,
 	eventID, userID string,
@@ -93,8 +82,6 @@ func (s *EventService) GetComplaintState(
 		return nil, err
 	}
 
-	// CanComplain mirrors CreateComplaint's guards so the UI can explain why the
-	// form is unavailable instead of letting the request fail.
 	if state.Complaint != nil {
 		return state, nil
 	}
@@ -112,8 +99,6 @@ func (s *EventService) GetComplaintState(
 	return state, nil
 }
 
-// ListEventComplaints returns every complaint filed for an event. Readable by
-// the event's organizer and by an admin.
 func (s *EventService) ListEventComplaints(
 	ctx context.Context,
 	eventID, userID string,

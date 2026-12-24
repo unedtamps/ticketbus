@@ -1,16 +1,5 @@
 //go:build integration
 
-// Package integration is the ticketing service's integration suite. It boots
-// Postgres and Kafka via pkg/testinfra, wires the event and booking handlers
-// against them in-process, and exercises the public HTTP API.
-//
-// The suite imports nothing from the other services. Caller identity comes from
-// synthesized X-Authenticated-* headers, which WithUserContext trusts without
-// signature verification; the payment service is replaced by a fake
-// domain.PaymentClient driven by the outbox REST dispatcher; and upstream
-// payment events are published straight to Kafka, standing in for the payment
-// service.
-
 package integration
 
 import (
@@ -47,8 +36,6 @@ var (
 	once    sync.Once
 )
 
-// TestEnv holds the container handles, the wired services, and the base URL the
-// tests drive.
 type TestEnv struct {
 	pool      *pgxpool.Pool
 	eventSvc  *eventpkg.EventService
@@ -90,18 +77,12 @@ func startContainers() *TestEnv {
 		sharedkafka.NewDLQPublisher(infra.Producer, "ticketing.dlq-test"),
 	)
 
-	// The payment service is not running: the reserve path writes a
-	// payment.initiate outbox row, and the REST dispatcher hands it to this
-	// fake instead of the real internal API. The calls are recorded so tests
-	// can assert the ticketing side handed off correctly.
 	fakePay := &fakePaymentClient{}
 
 	bookSvc := bookingpkg.NewBookingService(
 		bookingRepo, seatCounter, consumer, eventStatusRepo,
 		ticketingOutbox, logger, 3600,
 	)
-	// Event photos go to a fake S3 endpoint: pkg/s3 (minio-go, signing
-	// included) is exercised for real, but nothing leaves the process.
 	fakeS3 := newFakeS3()
 	s3Client, err := s3.New(s3.Config{
 		Endpoint:  fakeS3.endpoint,
@@ -115,9 +96,6 @@ func startContainers() *TestEnv {
 	if err != nil {
 		panic("fake s3 client: " + err.Error())
 	}
-	// A 2s hold window keeps the buyer complaint window testable without
-	// waiting 48h, and the 100k threshold lets tests exercise the high-amount
-	// trigger with a handful of tickets.
 	eventSvc := eventpkg.NewEventService(eventRepo, seatReader, seatCounter, ticketingOutbox, s3Client).
 		WithPayoutPolicy(2*time.Second, 100000)
 
@@ -128,8 +106,6 @@ func startContainers() *TestEnv {
 
 	ctxBg, cancelBg := context.WithCancel(context.Background())
 
-	// Kafka-bound outbox rows only; payment.initiate goes through the REST
-	// dispatcher, which is wired to the fake payment client here.
 	go outbox.NewWorker(infra.Pool, infra.Producer, logger, 1, 200,
 		[]string{"event.cancelled", "ticket.issued", "payout.requested", sdomain.TopicRefundRequested}).Run(ctxBg)
 	go payment.NewDispatcher(infra.Pool, fakePay, logger, 100).Run(ctxBg)
@@ -138,8 +114,6 @@ func startContainers() *TestEnv {
 	})
 	go func() { _ = bookSvc.StartConsumers(ctxBg) }()
 
-	// Allow the outbox worker and Kafka writer to warm up; the first produce
-	// to a topic can block for seconds on a fresh broker.
 	time.Sleep(8 * time.Second)
 
 	return &TestEnv{
@@ -156,8 +130,6 @@ func startContainers() *TestEnv {
 	}
 }
 
-// fakeS3Store wraps pkg/fakes3 behind an httptest.Server so pkg/s3
-// (minio-go, SigV4 signing included) is exercised for real without touching R2.
 type fakeS3Store struct {
 	url      string
 	endpoint string

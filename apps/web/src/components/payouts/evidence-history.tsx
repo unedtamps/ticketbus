@@ -6,8 +6,6 @@ import { LocalTime } from "@/components/ui/local-time";
 import type { PayoutEvidenceSubmission } from "@/types";
 import { SectionLabel } from "./payout-bits";
 
-// Proof rounds an organizer submitted, newest round first. Each round keeps
-// its clarification text, its 1-5 images and whatever the admin noted on it.
 export function EvidenceHistory({
   submissions,
   emptyLabel = "No proof submitted yet.",

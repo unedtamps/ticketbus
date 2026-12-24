@@ -35,8 +35,6 @@ const STATUS_BADGE: Record<DeadLetterStatus, string> = {
   ignored: "badge-ink",
 };
 
-// Replaying these topics makes a service send another email. The backend
-// allows it, so the page has to slow the operator down.
 const SIDE_EFFECT_TOPICS = new Set([
   "ticket.issued",
   "event.cancelled",
@@ -45,8 +43,6 @@ const SIDE_EFFECT_TOPICS = new Set([
 
 type ConfirmAction = "replay" | "ignore" | null;
 
-// Admin DLQ queue: every message that exhausted its retries, stored by the
-// dlq-service. Replay publishes the stored payload back to its origin topic.
 export default function DeadLettersPage() {
   const { user, hydrated, isAdmin } = useAuth();
   const queryClient = useQueryClient();

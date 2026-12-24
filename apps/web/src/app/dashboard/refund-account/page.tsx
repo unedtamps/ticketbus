@@ -113,7 +113,6 @@ function RefundAccountForm({
     account?.account_holder_name ?? defaultHolderName,
   );
 
-  // Re-seed the form when the saved account arrives after loading.
   useEffect(() => {
     if (account) {
       setChannel(account.channel_code);

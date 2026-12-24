@@ -8,8 +8,6 @@ import (
 	"github.com/unedtamps/ticketbus/service/ticketing/internal/domain"
 )
 
-// CancelEvent cancels a published event as its organizer.
-// Only allowed before the event's end_at.
 func (s *EventService) CancelEvent(
 	ctx context.Context,
 	eventID, userID string,
@@ -30,9 +28,6 @@ func (s *EventService) CancelEvent(
 	return s.cancel(ctx, event)
 }
 
-// CancelEventAsAdmin cancels a published event regardless of whether it has
-// already ended. The admin path carries no organizer earnings to protect, so
-// it is the only way to cancel a finished event.
 func (s *EventService) CancelEventAsAdmin(
 	ctx context.Context,
 	eventID string,
@@ -76,10 +71,6 @@ func (s *EventService) cancel(ctx context.Context, event *domain.Event) (*domain
 	return event, nil
 }
 
-// ReprocessCancellation re-publishes event.cancelled for an already cancelled
-// event. Consumers re-apply the cancellation idempotently, which ensures every
-// booking is cancelled and any transaction that completed since the last pass
-// is added to the refund requests. Callable by the event organizer.
 func (s *EventService) ReprocessCancellation(
 	ctx context.Context,
 	eventID, userID string,
@@ -87,7 +78,6 @@ func (s *EventService) ReprocessCancellation(
 	return s.reprocessCancellation(ctx, eventID, userID, true)
 }
 
-// ReprocessCancellationAsAdmin is the admin variant of ReprocessCancellation.
 func (s *EventService) ReprocessCancellationAsAdmin(
 	ctx context.Context,
 	eventID string,

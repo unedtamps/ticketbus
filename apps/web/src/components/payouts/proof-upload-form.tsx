@@ -11,13 +11,10 @@ const MAX_IMAGES = 5;
 
 interface ProofUploadFormProps {
   eventID: string;
-  /** The admin's clarification note, shown above the textarea as context. */
   hint?: string;
   onSubmitted?: () => void;
 }
 
-// Organizer's answer to a "needs proof" verdict: one clarification text plus
-// 1-5 images, sent as multipart/form-data to /api/events/{id}/payout/proof.
 export function ProofUploadForm({ eventID, hint, onSubmitted }: ProofUploadFormProps) {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);

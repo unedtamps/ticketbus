@@ -12,27 +12,21 @@ import (
 	"github.com/unedtamps/ticketbus/service/ticketing/internal/domain"
 )
 
-// MaxImageBytes bounds one event photo.
 const MaxImageBytes = 5 << 20
 
-// MaxProofImages bounds one payout proof submission, per the review contract.
 const MaxProofImages = 5
 
-// Defaults for the risk-tiered payout gate. They apply when the service is
-// built without an explicit policy; main always passes the configured values.
 const (
 	DefaultPayoutHoldWindow          = 48 * time.Hour
 	DefaultHighPayoutThresholdRupiah = 10_000_000
 )
 
-// allowedImageTypes maps an accepted image content type to its file extension.
 var allowedImageTypes = map[string]string{
 	"image/jpeg": "jpg",
 	"image/png":  "png",
 	"image/webp": "webp",
 }
 
-// EventService orchestrates event management operations.
 type EventService struct {
 	repo            domain.EventRepository
 	seatReader      domain.SeatReader
@@ -40,14 +34,10 @@ type EventService struct {
 	outbox          outbox.StoreInterface
 	images          domain.ImageStorage
 
-	// Payout policy. holdWindow is how long buyers may complain after an event
-	// ends; the payout gate stays closed until it passes. highThreshold is the
-	// collectable amount that triggers admin review (0 disables the trigger).
 	holdWindow          time.Duration
 	highPayoutThreshold int64
 }
 
-// NewEventService creates a new EventService.
 func NewEventService(
 	repo domain.EventRepository,
 	seatReader domain.SeatReader,
@@ -66,9 +56,6 @@ func NewEventService(
 	}
 }
 
-// WithPayoutPolicy overrides the post-event complaint window and the
-// high-amount review threshold. A negative window is clamped to zero (tests
-// and local runs disable the hold); a zero threshold disables that trigger.
 func (s *EventService) WithPayoutPolicy(holdWindow time.Duration, highThresholdRupiah int64) *EventService {
 	if holdWindow < 0 {
 		holdWindow = 0
@@ -81,9 +68,6 @@ func (s *EventService) WithPayoutPolicy(holdWindow time.Duration, highThresholdR
 	return s
 }
 
-// CreateEvent creates a new event. It is published immediately — there is no
-// pre-event admin approval — so the seat counters are initialized and priced in
-// the same call, exactly as approval used to do.
 func (s *EventService) CreateEvent(
 	ctx context.Context,
 	organizerID, title, description, category, venueName, venueAddress string,
@@ -136,9 +120,6 @@ func (s *EventService) CreateEvent(
 		return nil, err
 	}
 
-	// Seat availability and prices live in PostgreSQL, not in ticket_types.
-	// Publishing on create means they have to be seeded here: a published event
-	// with no seat state would look sold out and refuse every reservation.
 	for _, tt := range ticketTypes {
 		if s.seatInitializer == nil {
 			continue
@@ -154,10 +135,6 @@ func (s *EventService) CreateEvent(
 	return event, nil
 }
 
-// UpdateEvent updates an existing event. A published event stays editable until
-// it starts: title, description and window are what buyers read before the
-// doors open, and there is no approval step to lean on any more. Once it has
-// started (or ended, or was cancelled) the event is frozen.
 func (s *EventService) UpdateEvent(
 	ctx context.Context,
 	eventID, organizerID, title, description, category string,
@@ -172,7 +149,6 @@ func (s *EventService) UpdateEvent(
 	}
 	switch event.Status {
 	case sdomain.EventStatusDraft:
-		// Legacy rows saved before instant publishing stay editable.
 	case sdomain.EventStatusPublished:
 		if !time.Now().Before(event.StartAt) {
 			return nil, domain.ErrEventNotEditable
@@ -183,8 +159,6 @@ func (s *EventService) UpdateEvent(
 	if !endAt.After(startAt) {
 		return nil, domain.ErrEventInvalidWindow
 	}
-	// An omitted category means "leave it alone": partial/legacy update requests
-	// must not wipe what the organizer already chose.
 	if category != "" {
 		normalizedCategory, ok := domain.NormalizeEventCategory(category)
 		if !ok {
@@ -205,11 +179,6 @@ func (s *EventService) UpdateEvent(
 	return event, nil
 }
 
-// UploadEventPhoto stores an event's photo in object storage and records its
-// key on the event. Photos are cosmetic, so any non-cancelled event accepts
-// one — unlike field edits, which are limited to draft/pending. The content
-// type has already been sniffed by the handler; the size limit is re-checked
-// here so nothing bypasses it.
 func (s *EventService) UploadEventPhoto(
 	ctx context.Context,
 	eventID, organizerID, contentType string,

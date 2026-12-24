@@ -29,12 +29,10 @@ const HOST = __ENV.TARGET_HOST || "http://localhost:28000";
 export function setup() {
   const ts = Date.now();
 
-  // 1. Register EO + wait
   const eoEmail = `eo-stress-${ts}@test.com`;
   const eo = registerOrganizer(HOST, eoEmail, "Stress EO");
   waitForOrganizer(HOST, eo.token);
 
-  // 2. Create 5 events (500 seats each)
   const eventIDs = [];
   for (let i = 0; i < 5; i++) {
     const future = new Date(Date.now() + 30 * 86400000).toISOString();
@@ -62,7 +60,6 @@ export function setup() {
     }
   }
 
-  // 3. Poll events for ticket_type_ids
   const pollCust = registerCustomer(HOST);
   const events = [];
   for (const id of eventIDs) {
@@ -72,7 +69,6 @@ export function setup() {
     }
   }
 
-  // 4. Register 50 customers
   const customers = [];
   for (let i = 0; i < 50; i++) {
     customers.push(registerCustomer(HOST));

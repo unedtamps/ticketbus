@@ -1,8 +1,5 @@
 import type { EventCategory } from "@/types";
 
-// Display metadata for the canonical category slugs the backend exposes on
-// events. Colors stay inside the blue/slate palette: `color` is the accent
-// used for dots and bar fills, `bg` + `text` form the soft chip treatment.
 export interface EventCategoryMeta {
   value: EventCategory;
   label: string;
@@ -32,8 +29,6 @@ export const EVENT_CATEGORIES: EventCategoryMeta[] = [
   OTHER,
 ];
 
-// Older responses have no category at all, and a future slug may appear before
-// the frontend knows it — both degrade to "other" instead of rendering blank.
 export function getEventCategory(value?: string): EventCategoryMeta {
   if (!value) return OTHER;
   return EVENT_CATEGORIES.find((c) => c.value === value) ?? OTHER;

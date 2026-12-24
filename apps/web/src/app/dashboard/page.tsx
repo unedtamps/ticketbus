@@ -35,7 +35,6 @@ interface Booking {
   total_rupiah: number;
   created_at: string;
   items: BookingItem[];
-  // Joined in by GET /api/bookings so the buyer can see what they bought.
   event_title?: string;
   event_start_at?: string;
   event_venue?: string;
@@ -44,7 +43,6 @@ interface Booking {
 export default function DashboardPage() {
   const { user, hydrated, isAdmin, isEO, isCustomer } = useAuth();
 
-  // Which customer booking row is expanded to show its ticket breakdown.
   const [expandedBooking, setExpandedBooking] = useState<string | null>(null);
 
   const bookingsQuery = useQuery({
@@ -59,7 +57,6 @@ export default function DashboardPage() {
     enabled: !!user && isCustomer,
   });
 
-  // Refund ledger lives in the payment service — this is the only view of it.
   const refundsQuery = useQuery({
     queryKey: ["myRefunds"],
     queryFn: () => api.get<CustomerRefund[]>("/api/refunds"),
@@ -78,7 +75,6 @@ export default function DashboardPage() {
       <DashboardSidebar />
 
       <main className="flex-1 min-w-0">
-        {/* Header (EO and admin overviews render their own headers) */}
         {!isEO && !isAdmin && (
           <div id="dash-eo-top" className="mb-10 scroll-mt-24">
             <p className="font-[family-name:var(--font-display)] text-3xl text-[#16224A] mb-1">
@@ -320,10 +316,6 @@ export default function DashboardPage() {
                   <span className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-[#9AA6BC] text-right">Amount</span>
                 </div>
                 {refunds.map(r => {
-                  // The status is always the badge: a refund waiting on a
-                  // destination is still "pending", and that is what the
-                  // customer needs to see. The missing account is a separate
-                  // hint in the destination column.
                   return (
                     <div key={r.id} className="grid grid-cols-[1fr_150px_120px] gap-3 items-center px-4 py-3.5 border-b border-[#E4EAF4] last:border-b-0">
                       <div className="min-w-0">

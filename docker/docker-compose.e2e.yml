@@ -3,7 +3,6 @@ name: ticketbus-e2e
 x-kafka-common: &kafka-common
   image: confluentinc/cp-kafka:8.4.0
   environment: &kafka-env
-    # KRaft single node: one process is both broker and controller.
     KAFKA_NODE_ID: 1
     KAFKA_PROCESS_ROLES: broker,controller
     KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29094
@@ -222,15 +221,8 @@ services:
       PAYMENT_SERVICE_URL: http://payment:8083
       PAYMENT_TIMEOUT_SEC: "5"
       INTERNAL_API_KEY: e2e-internal-key
-      # Payout gate: buyers may complain for three seconds after an event ends,
-      # long enough for a test to file one right after end_at and then wait it
-      # out, short enough to keep the e2e run fast. The high-amount trigger sits
-      # above every fixture in the suite, so only first-time and complaint
-      # payouts are held for review.
       PAYOUT_HOLD_WINDOW_SEC: "3"
       HIGH_PAYOUT_THRESHOLD_RUPIAH: "10000000"
-      # S3-compatible object store (fake-s3): exercises the real pkg/s3
-      # (minio-go, SigV4) upload path without external R2/MinIO credentials.
       S3_ENDPOINT: fake-s3:8091
       S3_SECURE: "false"
       S3_REGION: auto
@@ -272,9 +264,6 @@ services:
     networks: [e2e-net]
 
   fake-xendit:
-    # Controllable stand-in for the Xendit Payment Sessions (v1) and Payouts (v2)
-    # APIs. The payment service talks to it exactly as it talks to Xendit, and
-    # the tests drive money movement through its /__test control API.
     build:
       context: ..
       dockerfile: docker/fake-xendit.Dockerfile
@@ -285,8 +274,6 @@ services:
     environment:
       PORT: "8090"
       XENDIT_API_KEY: e2e-xendit-key
-      # The fake gateway calls back through Traefik, so the webhook path is the
-      # same one production uses rather than a service-to-service shortcut.
       WEBHOOK_SESSION_URL: http://traefik:8000/api/payments/webhook
       WEBHOOK_PAYOUT_URL: http://traefik:8000/api/payments/webhook/payout
       WEBHOOK_CALLBACK_TOKEN: e2e-callback-token
@@ -370,8 +357,6 @@ services:
     networks: [e2e-net]
 
   maildev:
-    # Fake SMTP for e2e: the mail service delivers e-tickets here. Inbox UI on
-    # the host at http://localhost:11080.
     image: maildev/maildev:2.2.1
     container_name: e2e-maildev
     ports:

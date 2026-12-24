@@ -65,9 +65,6 @@ func main() {
 	eventStatusRepo := eventpostgres.NewEventStatusRepo(pool)
 	seatCounter := eventpostgres.NewSeatCounter(pool)
 	seatReader := eventpostgres.NewSeatReader(pool)
-	// Event photos and payout proof live in S3-compatible object storage
-	// (Cloudflare R2 in production; fake-s3 in E2E). The client is offline
-	// until the first upload.
 	images, err := s3.New(s3.Config{
 		Endpoint:  cfg.S3Endpoint,
 		Secure:    cfg.S3Secure,
@@ -81,9 +78,6 @@ func main() {
 		logger.Error("failed to create s3 client", "error", err)
 		os.Exit(1)
 	}
-	// The payment client is used only by the outbox REST dispatcher, which
-	// runs in the background and creates the payment transaction for each
-	// reservation after it commits. The HTTP reserve path never calls payment.
 	paymentClient := ticketingpayment.NewClient(cfg.PaymentServiceURL, cfg.InternalAPIKey, cfg.PaymentTimeoutSec)
 	restDispatcher := ticketingpayment.NewDispatcher(pool, paymentClient, logger, cfg.RestDispatchPollMs)
 
@@ -115,8 +109,6 @@ func main() {
 		logger.Error("failed to ensure kafka topics", "error", err)
 		os.Exit(1)
 	}
-	// The Kafka outbox worker publishes only Kafka-bound topics; the
-	// payment.initiate rows are delivered by the REST dispatcher instead.
 	outboxWorker := outbox.NewWorker(
 		pool,
 		kafkaProducer,

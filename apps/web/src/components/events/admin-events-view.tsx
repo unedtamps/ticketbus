@@ -72,8 +72,6 @@ export function AdminEventsView() {
   const [status, setStatus] = useState<StatusFilter>("");
   const [categoryFilter, setCategoryFilter] = useState<EventCategory | "all">("all");
   const [cancelling, setCancelling] = useState<EventItem | null>(null);
-  // Event ids whose poster failed to load, so the row falls back to initials
-  // instead of leaving a broken-image tile in the table.
   const [imgFailed, setImgFailed] = useState<Set<string>>(new Set());
 
   const eventsQuery = useQuery({
@@ -81,8 +79,6 @@ export function AdminEventsView() {
     queryFn: () => adminApi.listAll(status, 100),
   });
 
-  // Headline counts are fetched per status so each tile stays true whichever
-  // filter is on screen. limit=1 keeps the payload tiny; only `total` is used.
   const countQuery = (value: StatusFilter) => ({
     queryKey: ["adminEvents", "count", value],
     queryFn: () => adminApi.listAll(value, 1),
@@ -104,8 +100,6 @@ export function AdminEventsView() {
 
   const events = eventsQuery.data?.events ?? [];
 
-  // Category counts read the loaded page only — the same client-side
-  // convention the organizer view uses.
   const categoryCounts = EVENT_CATEGORIES.map((meta) => ({
     meta,
     count: events.filter((e) => getEventCategory(e.category).value === meta.value).length,
@@ -137,7 +131,6 @@ export function AdminEventsView() {
         </div>
       </div>
 
-      {/* Headline counts — also status filters */}
       <div className="grid gap-4 sm:grid-cols-3 mb-6 fade-up">
         <StatCard
           active={status === ""}
@@ -165,7 +158,6 @@ export function AdminEventsView() {
         />
       </div>
 
-      {/* Status chips */}
       <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by status">
         {STATUS_FILTERS.map((f) => (
           <button
@@ -184,7 +176,6 @@ export function AdminEventsView() {
         ))}
       </div>
 
-      {/* Category pills */}
       {!eventsQuery.isLoading && events.length > 0 && categoryCounts.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by category">
           <button
@@ -266,8 +257,6 @@ export function AdminEventsView() {
           )}
 
           {visibleEvents.map((event) => {
-            // A blank title yields no words; the shared helper returns ""
-            // rather than throwing on a missing character.
             const initials = initialsOf(event.title);
             const category = getEventCategory(event.category);
 
@@ -282,7 +271,6 @@ export function AdminEventsView() {
                       : "border-l-[#EDF1F7]"
                 }`}
               >
-                {/* Event identity */}
                 <div className="flex items-center gap-3 min-w-0">
                   {event.image_url && !imgFailed.has(event.id) ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -321,8 +309,6 @@ export function AdminEventsView() {
 
                 <span className={statusBadgeClass(event.status)}>{event.status}</span>
 
-                {/* Moderation is takedown-only: events publish immediately, so
-                    there is nothing to pre-approve. */}
                 <div className="flex gap-2 justify-end">
                   <Link href={`/events/${event.id}`} className="btn-outline text-xs font-bold px-3 py-1.5">
                     Lihat

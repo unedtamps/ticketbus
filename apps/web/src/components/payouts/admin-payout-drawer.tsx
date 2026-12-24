@@ -27,9 +27,6 @@ import {
 
 type Verdict = "approve" | "proof" | "reject";
 
-// Sliding review panel for one payout: complaints, the organizer's proof
-// rounds and the three verdicts an admin can hand down while it is
-// under_review, plus Retry for a failed gateway attempt.
 export function AdminPayoutDrawer({
   eventID,
   eventTitle,
@@ -50,7 +47,6 @@ export function AdminPayoutDrawer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // A verdict dialog is on top: let it close first.
       if (e.key === "Escape" && !verdict) onClose();
     };
     document.addEventListener("keydown", onKey);
@@ -110,14 +106,11 @@ export function AdminPayoutDrawer({
     ? [...payout.attempts_list].sort((a, b) => a.attempt - b.attempt)[payout.attempts_list.length - 1]
     : undefined;
 
-  // amount_rupiah only counts money already transferred, so an attempt that is
-  // still in flight reads as Rp 0. Fall back to what is still collectable.
   const displayAmount = payout
     ? payout.amount_rupiah > 0
       ? payout.amount_rupiah
       : (payout.collectable_rupiah ?? 0)
     : 0;
-  // The status check already narrows paid_out out of the false branch.
   const amountLabel =
     payout?.status === "paid_out"
       ? "Paid out"

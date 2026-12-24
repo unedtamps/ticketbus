@@ -322,9 +322,6 @@ function EventRowMenu({
   );
 }
 
-// Compact complaint count chip that deep-links to the read-only complaint card
-// on the event page. Amber while complaints are open, slate once they are all
-// resolved.
 function ComplaintChip({
   eventID,
   total,
@@ -429,8 +426,6 @@ export function EoEventsView() {
   const currentPage = myEventPages[myEventPageIndex];
   const myEvents = currentPage?.events || [];
 
-  // Filter counts read every page already loaded so the pill labels stay
-  // stable while paging; the filter itself narrows the visible page.
   const loadedEvents = myEventPages.flatMap(p => p.events);
   const categoryCounts = EVENT_CATEGORIES.map(c => ({
     meta: c,

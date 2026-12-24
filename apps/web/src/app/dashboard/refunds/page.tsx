@@ -10,10 +10,6 @@ import { toast } from "@/components/ui/toast";
 import { fmtIDR } from "@/lib/format";
 import { REFUND_STATUS_LABEL, refundBadgeStyle } from "@/lib/refund";
 
-// Admin refund queue: every refund the executor has recorded, with a Retry for
-// the ones that failed. There is no manual reject — the gateway owns the
-// outcome, and an admin-set "failed" would tell the customer to fix an account
-// their bank never rejected.
 export default function AdminRefundsPage() {
   const { user, hydrated, isAdmin } = useAuth();
   const queryClient = useQueryClient();
@@ -36,8 +32,6 @@ export default function AdminRefundsPage() {
 
   if (!hydrated) return null;
   if (!user) return null;
-  // A customer or organizer reaching an admin URL sees the dashboard instead
-  // of a blank page: the guard is a redirect, not a silent null.
   if (!isAdmin) {
     return (
       <div className="max-w-2xl mx-auto py-20 text-center">
@@ -149,9 +143,6 @@ export default function AdminRefundsPage() {
                   </span>
 
                   <div className="flex justify-end">
-                    {/* An unavailable retry switches to the quiet outline
-                        style: a disabled accent button still reads as
-                        clickable on this deep blue. */}
                     <button
                       onClick={() => retryMutation.mutate(r.id)}
                       disabled={!canRetry || retryMutation.isPending}

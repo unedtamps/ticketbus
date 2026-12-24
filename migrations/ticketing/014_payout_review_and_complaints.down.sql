@@ -12,8 +12,6 @@ ALTER TABLE event_payout_attempts
     DROP COLUMN IF EXISTS reviewed_by,
     DROP COLUMN IF EXISTS reviewed_at;
 
--- Attempts left in a review state cannot satisfy the pre-014 constraint, so
--- they are parked as failed — the gateway never saw them, and no money moved.
 UPDATE event_payout_attempts
 SET status = 'failed'
 WHERE status IN ('needs_proof', 'under_review', 'rejected');

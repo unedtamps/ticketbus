@@ -131,9 +131,7 @@ func TestEnsureTopicsRetrierStopsAtMaxWait(t *testing.T) {
 		},
 		sleep:       func(d time.Duration) { sleeps = append(sleeps, d) },
 		maxAttempts: 10,
-		// Any real elapsed time already exceeds this, so the loop must stop
-		// after the first attempt instead of sleeping.
-		maxWait: time.Nanosecond,
+		maxWait:     time.Nanosecond,
 	}
 
 	require.Error(t, r.run([]string{"broker:9092"}))
@@ -180,8 +178,6 @@ func TestEnsureTopicsDefaultBudgetAllowsEveryAttempt(t *testing.T) {
 }
 
 func TestEnsureTopicsExportedWrapperReportsBrokerConfiguration(t *testing.T) {
-	// Whitespace-only broker entries must fail fast, without dialing, and the
-	// exported entry point must still wrap the error for startup logs.
 	err := EnsureTopics([]string{" "}, []string{"events"}, 1, 1)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to ensure kafka topics")

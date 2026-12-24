@@ -125,14 +125,12 @@ function PipelineCell({ label, value, color }: { label: string; value: number; c
 export function AdminDashboardOverview({ userName }: { userName: string }) {
   const { user } = useAuth();
 
-  // Loaded set powers the category breakdown and the refund/payout rollups.
   const eventsQuery = useQuery({
     queryKey: ["adminEvents", "overview"],
     queryFn: () => adminApi.listAll("", 100),
     enabled: !!user,
   });
 
-  // Exact server totals per status; limit=1 keeps the payload tiny.
   const totalCountQuery = useQuery({
     queryKey: ["adminEvents", "count", ""],
     queryFn: () => adminApi.listAll("", 1),
@@ -191,8 +189,6 @@ export function AdminDashboardOverview({ userName }: { userName: string }) {
     { label: "Cancelled", value: cancelledTotal, color: "#E05B4A" },
   ];
 
-  // Categories with at least one event, in canonical order so the card stays
-  // stable while events are added.
   const categorySegments = EVENT_CATEGORIES.map((meta) => ({
     meta,
     count: loadedEvents.filter((e) => getEventCategory(e.category).value === meta.value).length,
@@ -242,7 +238,6 @@ export function AdminDashboardOverview({ userName }: { userName: string }) {
         </div>
       </div>
 
-      {/* 4 KPI Stat Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 mb-6 fade-up">
         <Link href="/dashboard/events" className="card p-4">
           <div className="flex items-center justify-between mb-2">
@@ -317,7 +312,6 @@ export function AdminDashboardOverview({ userName }: { userName: string }) {
         </Link>
       </div>
 
-      {/* Charts Grid */}
       {eventsQuery.isLoading ? (
         <div className="card text-center py-14 mb-6">
           <Loader2 className="w-5 h-5 text-[#C9D4E8] animate-spin mx-auto mb-2" />
@@ -325,7 +319,6 @@ export function AdminDashboardOverview({ userName }: { userName: string }) {
         </div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr] mb-6">
-          {/* Events by Category */}
           <section className="card p-5">
             <div className="flex items-start justify-between gap-4 mb-5">
               <div>
@@ -381,7 +374,6 @@ export function AdminDashboardOverview({ userName }: { userName: string }) {
             )}
           </section>
 
-          {/* Event Status Donut + Refund Health */}
           <section className="card p-5 flex flex-col justify-between gap-5">
             <div>
               <h2 className="font-[family-name:var(--font-display)] text-lg text-[#16224A]">
@@ -421,7 +413,6 @@ export function AdminDashboardOverview({ userName }: { userName: string }) {
         </div>
       )}
 
-      {/* Payout Pipeline + Quick Access */}
       <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr] mb-6">
         <section className="card p-5">
           <h2 className="font-[family-name:var(--font-display)] text-lg text-[#16224A]">

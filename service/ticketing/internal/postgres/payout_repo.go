@@ -8,7 +8,6 @@ import (
 	"github.com/unedtamps/ticketbus/service/ticketing/internal/domain"
 )
 
-// UpsertPayoutAccount stores (or replaces) the organizer's payout destination.
 func (r *EventRepo) UpsertPayoutAccount(ctx context.Context, acct *domain.OrganizerPayoutAccount) error {
 	return r.pool.QueryRow(ctx, `
 		INSERT INTO organizer_payout_accounts
@@ -24,7 +23,6 @@ func (r *EventRepo) UpsertPayoutAccount(ctx context.Context, acct *domain.Organi
 	).Scan(&acct.CreatedAt, &acct.UpdatedAt)
 }
 
-// FindPayoutAccount returns the organizer's saved payout account.
 func (r *EventRepo) FindPayoutAccount(ctx context.Context, organizerID string) (*domain.OrganizerPayoutAccount, error) {
 	var a domain.OrganizerPayoutAccount
 	err := r.pool.QueryRow(ctx, `
@@ -39,20 +37,6 @@ func (r *EventRepo) FindPayoutAccount(ctx context.Context, organizerID string) (
 	return &a, nil
 }
 
-// RequestPayout inserts the next payout attempt for an event and, when the
-// attempt goes straight to the gateway, the payout.requested outbox event in
-// one transaction.
-//
-// The attempt number is allocated inside the transaction, so two concurrent
-// requests cannot claim the same one (the unique constraint turns the loser
-// into a conflict). An attempt that is pending, awaiting proof, or under review
-// blocks new requests: the organizer waits for the gateway result or the admin
-// verdict before asking again. A held attempt (needs_proof) is inserted without
-// its outbox row — nothing reaches the payment service until an admin approves.
-//
-// The attempt stores the collectable amount it was created for, so the ledger
-// already explains a held or in-flight request; the gateway result overwrites it
-// with the authoritative amount once it settles.
 func (r *EventRepo) RequestPayout(
 	ctx context.Context,
 	attempt *domain.EventPayoutAttempt,
@@ -100,7 +84,6 @@ func (r *EventRepo) RequestPayout(
 		return false, err
 	}
 
-	// Only a payout that cleared every risk trigger reaches the gateway.
 	if attempt.Status == sdomain.PayoutStatusPending {
 		if err := outbox.NewStore(tx).Insert(
 			ctx, sdomain.TopicPayoutRequested, attempt.EventID, payload(attempt.Attempt),
@@ -114,8 +97,6 @@ func (r *EventRepo) RequestPayout(
 	return true, nil
 }
 
-// CountPaidOutAttemptsByOrganizer counts an organizer's settled payouts across
-// every event. Zero means this would be their first payout — a risk trigger.
 func (r *EventRepo) CountPaidOutAttemptsByOrganizer(ctx context.Context, organizerID string) (int, error) {
 	var n int
 	err := r.pool.QueryRow(ctx,
@@ -125,10 +106,6 @@ func (r *EventRepo) CountPaidOutAttemptsByOrganizer(ctx context.Context, organiz
 	return n, err
 }
 
-// ApprovePayoutAttempt moves an under_review attempt to pending and hands it to
-// the payment service. The attempt transition, the dismissal of the event's
-// open complaints, and the payout.requested outbox row share one transaction,
-// so an approved payout can never be missing its request or vice versa.
 func (r *EventRepo) ApprovePayoutAttempt(
 	ctx context.Context,
 	eventID string,
@@ -159,7 +136,6 @@ func (r *EventRepo) ApprovePayoutAttempt(
 		return false, nil
 	}
 
-	// An approval settles the buyer complaints: the payout is released.
 	if _, err := tx.Exec(ctx, `
 		UPDATE event_complaints SET
 			status = 'dismissed',
@@ -179,9 +155,6 @@ func (r *EventRepo) ApprovePayoutAttempt(
 	return true, nil
 }
 
-// ReturnPayoutAttemptForProof sends an under_review attempt back to needs_proof.
-// The admin note is recorded on the attempt and on the latest evidence
-// submission, so the organizer sees what was missing next to their own upload.
 func (r *EventRepo) ReturnPayoutAttemptForProof(
 	ctx context.Context,
 	eventID string,
@@ -227,10 +200,6 @@ func (r *EventRepo) ReturnPayoutAttemptForProof(
 	return true, nil
 }
 
-// RejectPayoutAttempt rejects a held payout, upholds the event's open
-// complaints, cancels the event, and publishes event.cancelled — all in one
-// transaction. The cancellation is what makes the payment service refund every
-// confirmed buyer, so it must not be separable from the rejection.
 func (r *EventRepo) RejectPayoutAttempt(
 	ctx context.Context,
 	eventID string,
@@ -272,8 +241,6 @@ func (r *EventRepo) RejectPayoutAttempt(
 		return false, err
 	}
 
-	// The event must still be live for the rejection to mean anything: the
-	// booking cascade (and the refunds) hangs off this status change.
 	tag, err = tx.Exec(ctx, `
 		UPDATE events SET status = 'cancelled', updated_at = NOW()
 		WHERE id = $1 AND status = 'published'`, eventID)
@@ -293,16 +260,6 @@ func (r *EventRepo) RejectPayoutAttempt(
 	return true, nil
 }
 
-// ListPayoutAttemptsForAdmin returns the latest payout attempt of every event
-// that has one, newest first, with the event title so the admin queue is
-// readable. One row per event: the newest attempt carries the current state.
-// An empty status returns every attempt; otherwise only attempts in that
-// status (the review queue is status=under_review).
-//
-// CollectableRupiah is what a retry would actually send: confirmed revenue that
-// was never paid out. A failed attempt with 0 collectable is the `no_earnings`
-// case — retrying it would fail identically, so the UI disables the button and
-// the service rejects the request.
 func (r *EventRepo) ListPayoutAttemptsForAdmin(
 	ctx context.Context,
 	status string,
@@ -319,7 +276,6 @@ func (r *EventRepo) ListPayoutAttemptsForAdmin(
 		        WHERE c.event_id = a.event_id AND c.status = 'open'),
 		       (SELECT COUNT(*) FROM payout_evidence_submissions s
 		        WHERE s.attempt_id = a.id),
-		       -- What a retry would pay: confirmed revenue not yet paid out.
 		       GREATEST(0,
 		           COALESCE((SELECT SUM(bi.total_price_rupiah)
 		                     FROM bookings b
@@ -363,7 +319,6 @@ func (r *EventRepo) ListPayoutAttemptsForAdmin(
 	return out, rows.Err()
 }
 
-// ListPayoutAttempts returns every payout attempt of an event, oldest first.
 func (r *EventRepo) ListPayoutAttempts(ctx context.Context, eventID string) ([]domain.EventPayoutAttempt, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, event_id, attempt, organizer_id, bank_code, bank_account_number,
@@ -396,8 +351,6 @@ func (r *EventRepo) ListPayoutAttempts(ctx context.Context, eventID string) ([]d
 	return attempts, rows.Err()
 }
 
-// SetPayoutResult applies the gateway result to one attempt while it is still
-// pending. Returns false for duplicate deliveries.
 func (r *EventRepo) SetPayoutResult(
 	ctx context.Context,
 	eventID string,
@@ -422,13 +375,6 @@ func (r *EventRepo) SetPayoutResult(
 	return tag.RowsAffected() > 0, nil
 }
 
-// PayoutSummary aggregates the attempts of an event into the event-level
-// payout state.
-//
-// The status rule keeps a successful payout visible: if any attempt paid out,
-// the event counts as paid_out even when a later attempt failed (a retry or a
-// top-up with nothing left to collect). The amount is the sum of the paid out
-// attempts — what the organizer actually received.
 func (r *EventRepo) PayoutSummary(ctx context.Context, eventID string) (*domain.EventPayoutSummary, error) {
 	attempts, err := r.ListPayoutAttempts(ctx, eventID)
 	if err != nil {
@@ -470,9 +416,6 @@ func (r *EventRepo) PayoutSummary(ctx context.Context, eventID string) (*domain.
 	return summary, nil
 }
 
-// CollectableRupiah returns what a new payout attempt would actually send:
-// confirmed booking revenue minus every amount already paid out. Zero means a
-// retry has nothing to pay (the no_earnings case).
 func (r *EventRepo) CollectableRupiah(ctx context.Context, eventID string) int64 {
 	var collectable int64
 	_ = r.pool.QueryRow(ctx, `
@@ -488,10 +431,6 @@ func (r *EventRepo) CollectableRupiah(ctx context.Context, eventID string) int64
 	return collectable
 }
 
-// AttachPayoutEvidence inserts one proof submission, allocating its round, and
-// moves the attempt needs_proof → under_review in the same transaction. If the
-// attempt is no longer awaiting proof (a concurrent submit won), nothing is
-// inserted.
 func (r *EventRepo) AttachPayoutEvidence(ctx context.Context, ev *domain.PayoutEvidence) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -531,7 +470,6 @@ func (r *EventRepo) AttachPayoutEvidence(ctx context.Context, ev *domain.PayoutE
 	return tx.Commit(ctx)
 }
 
-// ListPayoutEvidence returns the proof submissions of an event, oldest first.
 func (r *EventRepo) ListPayoutEvidence(ctx context.Context, eventID string) ([]domain.PayoutEvidence, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, attempt_id, event_id, organizer_id, round, clarification,

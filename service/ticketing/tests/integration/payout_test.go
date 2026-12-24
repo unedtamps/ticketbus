@@ -2,13 +2,6 @@
 
 package integration
 
-// payout_test.go — organizer payout request, outbox hand-off and completion
-// through the ticketing API. The payment side is simulated by publishing
-// payout.completed to Kafka, which the ticketing consumer applies.
-//
-// The risk-tiered review flow (hold window, first payout, high amount,
-// complaints, admin verdicts) is covered in payout_review_test.go.
-
 import (
 	"context"
 	"net/http"
@@ -61,8 +54,6 @@ func TestPayout_Request_Outbox_And_Completion(t *testing.T) {
 	env := getTestEnv()
 	eo := newEO()
 	env.setPayoutAccount(t, eo)
-	// A settled payout first, so the first_payout trigger does not hold this
-	// one; the review flow itself is covered in payout_review_test.go.
 	establishFirstPayout(t, env, eo)
 
 	eventID, _ := setupPublishedEventFor(t, env, eo)
@@ -75,7 +66,6 @@ func TestPayout_Request_Outbox_And_Completion(t *testing.T) {
 	require.NoError(t, decodeDataPayload(body, &requested), "request payout: %s", body)
 	assert.Equal(t, "pending", requested.Status)
 
-	// The attempt row and its outbox event were written atomically.
 	var bankSnapshot, payoutStatus string
 	var attempt int
 	require.NoError(t, env.pool.QueryRow(context.Background(),
@@ -88,11 +78,9 @@ func TestPayout_Request_Outbox_And_Completion(t *testing.T) {
 	assert.Equal(t, 1, env.outboxCount(t, sdomain.TopicPayoutRequested, eventID),
 		"an auto-withdrawn payout writes its payout.requested row")
 
-	// A second request while the first is in flight is rejected.
 	resp, body = env.requestPayout(t, eo, eventID)
 	assert.Equal(t, http.StatusConflict, resp.StatusCode, "payout in flight: %s", body)
 
-	// Payment reports the gateway outcome.
 	env.emitPayoutCompleted(t, eventID, 1, "paid_out", 25000, "dis-mock-test")
 
 	pollFor(t, 20*time.Second, 500*time.Millisecond, func() bool {
@@ -145,8 +133,6 @@ func TestPayout_Guards(t *testing.T) {
 		eventID, _, eo := setupPublishedEvent(t, env)
 		env.endEvent(t, eventID)
 		env.setPayoutAccount(t, eo)
-		// An ended event is admin-cancel only now; the organizer's payout is
-		// still what is under test.
 		resp, body, err := doJSON(http.MethodPost,
 			env.apiURL+"/api/admin/events/"+eventID+"/cancel", nil, adminActor().headers)
 		require.NoError(t, err)
@@ -168,8 +154,6 @@ func TestPayout_Guards(t *testing.T) {
 	})
 }
 
-// TestPayout_Request_OrganizerEventShape guards the JSON contract the web
-// dashboard consumes from GET /api/events/mine.
 func TestPayout_Request_OrganizerEventShape(t *testing.T) {
 	env := getTestEnv()
 	eo := newEO()

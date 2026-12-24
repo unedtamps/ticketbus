@@ -91,9 +91,7 @@ export function Header() {
     </header>
 
     {/* Rendered as a sibling of <header>: its backdrop-blur creates a
-        containing block for fixed descendants, which would trap the overlay.
-        Copy stays role-neutral: this header is shared by EO, admin and
-        customer accounts. */}
+        containing block for fixed descendants, which would trap the overlay. */}
     <ConfirmDialog
       open={confirmingLogout}
       title="Log out?"

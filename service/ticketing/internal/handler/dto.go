@@ -6,7 +6,6 @@ import (
 	sdomain "github.com/unedtamps/ticketbus/pkg/dto"
 )
 
-// CreateEventRequest is the DTO for creating an event.
 type CreateEventRequest struct {
 	Title         string              `json:"title" validate:"required"`
 	Description   string              `json:"description"`
@@ -19,7 +18,6 @@ type CreateEventRequest struct {
 	TicketTypes   []TicketTypeRequest `json:"ticket_types" validate:"required,min=1,dive"`
 }
 
-// TicketTypeRequest is the DTO for a ticket type in event creation.
 type TicketTypeRequest struct {
 	Name        string `json:"name" validate:"required"`
 	PriceRupiah int    `json:"price_rupiah" validate:"required,min=0"`
@@ -27,7 +25,6 @@ type TicketTypeRequest struct {
 	MaxPerOrder int    `json:"max_per_order" validate:"omitempty,min=1"`
 }
 
-// UpdateEventRequest is the DTO for updating an event.
 type UpdateEventRequest struct {
 	Title       string    `json:"title" validate:"required"`
 	Description string    `json:"description"`
@@ -36,13 +33,11 @@ type UpdateEventRequest struct {
 	EndAt       time.Time `json:"end_at" validate:"required"`
 }
 
-// ComplaintRequest is the buyer complaint body.
 type ComplaintRequest struct {
 	Reason      string `json:"reason" validate:"required"`
 	Description string `json:"description"`
 }
 
-// EventComplaintResponse is one buyer complaint.
 type EventComplaintResponse struct {
 	ID          string     `json:"id"`
 	EventID     string     `json:"event_id"`
@@ -55,7 +50,6 @@ type EventComplaintResponse struct {
 	CreatedAt   time.Time  `json:"created_at"`
 }
 
-// MyComplaintResponse is the customer's complaint window state.
 type MyComplaintResponse struct {
 	Complaint      *EventComplaintResponse `json:"complaint"`
 	CanComplain    bool                    `json:"can_complain"`
@@ -63,22 +57,18 @@ type MyComplaintResponse struct {
 	WindowClosesAt time.Time               `json:"window_closes_at"`
 }
 
-// PayoutProofNoteRequest is the admin's note when returning a payout for proof.
 type PayoutProofNoteRequest struct {
 	Note string `json:"note" validate:"required"`
 }
 
-// PayoutRejectRequest is the admin's reason when rejecting a payout.
 type PayoutRejectRequest struct {
 	Reason string `json:"reason" validate:"required"`
 }
 
-// PayoutDecisionResponse is the status after an admin verdict.
 type PayoutDecisionResponse struct {
 	Status string `json:"status"`
 }
 
-// EventResponse is the public event data.
 type EventResponse struct {
 	ID            string              `json:"id"`
 	OrganizerID   string              `json:"organizer_id"`
@@ -100,13 +90,11 @@ type EventResponse struct {
 	ReservationsOpen bool `json:"reservations_open"`
 }
 
-// EventDetailResponse includes event with ticket types.
 type EventDetailResponse struct {
 	Event       EventResponse        `json:"event"`
 	TicketTypes []TicketTypeResponse `json:"ticket_types"`
 }
 
-// TicketTypeResponse is the public ticket type data.
 type TicketTypeResponse struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -116,7 +104,6 @@ type TicketTypeResponse struct {
 	MaxPerOrder int    `json:"max_per_order"`
 }
 
-// EventListResponse is the paginated event list response.
 type EventListResponse struct {
 	Events []EventResponse `json:"events"`
 	Total  int             `json:"total"`
@@ -134,10 +121,8 @@ type OrganizerEventResponse struct {
 	// still-collectable amount is this minus PayoutAmountRupiah; the client
 	// derives it so both figures stay visible.
 	ConfirmedRevenueRupiah int64 `json:"confirmed_revenue_rupiah"`
-	// Complaint counts let the organizer see buyer complaints directly from My
-	// Events, before requesting a payout.
-	ComplaintsCount     int `json:"complaints_count"`
-	OpenComplaintsCount int `json:"open_complaints_count"`
+	ComplaintsCount        int   `json:"complaints_count"`
+	OpenComplaintsCount    int   `json:"open_complaints_count"`
 }
 
 // OrganizerEventListResponse is one page of an organizer's events plus the
@@ -150,7 +135,6 @@ type OrganizerEventListResponse struct {
 	Summary    OrganizerSummaryResponse `json:"summary"`
 }
 
-// OrganizerSummaryResponse aggregates an organizer's whole event set.
 type OrganizerSummaryResponse struct {
 	AvailableToCollect int64 `json:"available_to_collect"`
 	ConfirmedTotal     int64 `json:"confirmed_total"`
@@ -158,14 +142,12 @@ type OrganizerSummaryResponse struct {
 	CollectableEvents  int   `json:"collectable_events"`
 }
 
-// PayoutAccountRequest is the EO payout destination.
 type PayoutAccountRequest struct {
 	BankCode              string `json:"bank_code" validate:"required"`
 	BankAccountNumber     string `json:"bank_account_number" validate:"required"`
 	BankAccountHolderName string `json:"bank_account_holder_name" validate:"required"`
 }
 
-// PayoutAccountResponse is the saved payout destination.
 type PayoutAccountResponse struct {
 	BankCode              string    `json:"bank_code"`
 	BankAccountNumber     string    `json:"bank_account_number"`
@@ -174,7 +156,6 @@ type PayoutAccountResponse struct {
 	UpdatedAt             time.Time `json:"updated_at"`
 }
 
-// PayoutResponse is the aggregated payout state for an event.
 type PayoutResponse struct {
 	EventID       string                  `json:"event_id"`
 	Status        string                  `json:"status"`
@@ -187,14 +168,8 @@ type PayoutResponse struct {
 	CompletedAt   *time.Time              `json:"completed_at,omitempty"`
 }
 
-// EventPayoutSummaryResponse is the event payout view with its review state,
-// complaints and proof submissions. Used by the organizer screen and the admin
-// detail screen.
 type EventPayoutSummaryResponse struct {
 	PayoutResponse
-	// CollectableRupiah is what a retry would actually send: confirmed revenue
-	// minus what was already paid out. It also explains legacy attempts whose
-	// stored amount_rupiah is NULL.
 	CollectableRupiah   int64                    `json:"collectable_rupiah"`
 	ReviewReasons       []string                 `json:"review_reasons"`
 	ReviewNote          string                   `json:"review_note"`
@@ -205,7 +180,6 @@ type EventPayoutSummaryResponse struct {
 	PayoutEligible      bool                     `json:"payout_eligible"`
 }
 
-// PayoutEvidenceResponse is one proof submission with resolved image URLs.
 type PayoutEvidenceResponse struct {
 	ID            string    `json:"id"`
 	AttemptID     string    `json:"attempt_id"`
@@ -217,7 +191,6 @@ type PayoutEvidenceResponse struct {
 	SubmittedAt   time.Time `json:"submitted_at"`
 }
 
-// PayoutAttemptResponse is one payout attempt of an event.
 type PayoutAttemptResponse struct {
 	EventID               string     `json:"event_id"`
 	Attempt               int        `json:"attempt"`
@@ -247,26 +220,23 @@ type PayoutRequestResponse struct {
 	RequestedAt   time.Time `json:"requested_at"`
 }
 
-// AdminPayoutResponse is one row of the admin payout queue.
 type AdminPayoutResponse struct {
-	EventID               string `json:"event_id"`
-	EventTitle            string `json:"event_title"`
-	Attempt               int    `json:"attempt"`
-	OrganizerID           string `json:"organizer_id"`
-	BankCode              string `json:"bank_code"`
-	BankAccountNumber     string `json:"bank_account_number"`
-	BankAccountHolderName string `json:"bank_account_holder_name"`
-	Status                string `json:"status"`
-	AmountRupiah          int64  `json:"amount_rupiah"`
-	// What a retry would actually send. Zero means there is nothing left to
-	// pay, so the admin UI disables Retry.
-	CollectableRupiah   int64    `json:"collectable_rupiah"`
-	ProviderRef         string   `json:"provider_ref,omitempty"`
-	FailureReason       string   `json:"failure_reason,omitempty"`
-	ReviewReasons       []string `json:"review_reasons"`
-	ReviewNote          string   `json:"review_note"`
-	OpenComplaintsCount int      `json:"open_complaints_count"`
-	EvidenceCount       int      `json:"evidence_count"`
-	RequestedAt         string   `json:"requested_at"`
-	CompletedAt         string   `json:"completed_at,omitempty"`
+	EventID               string   `json:"event_id"`
+	EventTitle            string   `json:"event_title"`
+	Attempt               int      `json:"attempt"`
+	OrganizerID           string   `json:"organizer_id"`
+	BankCode              string   `json:"bank_code"`
+	BankAccountNumber     string   `json:"bank_account_number"`
+	BankAccountHolderName string   `json:"bank_account_holder_name"`
+	Status                string   `json:"status"`
+	AmountRupiah          int64    `json:"amount_rupiah"`
+	CollectableRupiah     int64    `json:"collectable_rupiah"`
+	ProviderRef           string   `json:"provider_ref,omitempty"`
+	FailureReason         string   `json:"failure_reason,omitempty"`
+	ReviewReasons         []string `json:"review_reasons"`
+	ReviewNote            string   `json:"review_note"`
+	OpenComplaintsCount   int      `json:"open_complaints_count"`
+	EvidenceCount         int      `json:"evidence_count"`
+	RequestedAt           string   `json:"requested_at"`
+	CompletedAt           string   `json:"completed_at,omitempty"`
 }

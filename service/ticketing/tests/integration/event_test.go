@@ -2,9 +2,6 @@
 
 package integration
 
-// event_test.go — TestEvent_*: event lifecycle, instant publishing, admin
-// takedown, and ownership.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -15,8 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestEvent_EO_CreatesPublished covers instant publishing: the create response
-// is already published and its seats are initialized, with no approval step.
 func TestEvent_EO_CreatesPublished(t *testing.T) {
 	env := getTestEnv()
 
@@ -31,9 +26,6 @@ func TestEvent_EO_CreatesPublished(t *testing.T) {
 	}
 }
 
-// TestEvent_RejectsInvertedWindow covers a create request whose end time is
-// not after its start time: such an event could never be booked, so it is
-// rejected instead of stored.
 func TestEvent_RejectsInvertedWindow(t *testing.T) {
 	env := getTestEnv()
 	eo := newEO()
@@ -70,7 +62,6 @@ func TestEvent_EO_SeesOnlyOwnEvents(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", body)
 
-	// /api/events/mine is paginated: {events, next_cursor, summary}.
 	var mine struct {
 		Data struct {
 			Events []eventResp `json:"events"`
@@ -80,9 +71,6 @@ func TestEvent_EO_SeesOnlyOwnEvents(t *testing.T) {
 	assert.Empty(t, mine.Data.Events, "EO2 should not see EO1's events")
 }
 
-// TestEvent_LegacyApprovalRoutesGone pins the removal of the pre-event admin
-// approval: an event is published on create, so /approve, /reject and
-// /events/pending no longer exist.
 func TestEvent_LegacyApprovalRoutesGone(t *testing.T) {
 	env := getTestEnv()
 	ev := createEventRaw(t, env, newEO())
@@ -102,8 +90,6 @@ func TestEvent_LegacyApprovalRoutesGone(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode, "pending queue must be gone: %s", body)
 }
 
-// TestEvent_Admin_Takedown covers the replacement for the old reject step: an
-// admin cancels a published event after the fact.
 func TestEvent_Admin_Takedown(t *testing.T) {
 	env := getTestEnv()
 	ev := createEventRaw(t, env, newEO())
@@ -121,8 +107,6 @@ func TestEvent_Admin_Takedown(t *testing.T) {
 	assert.Equal(t, "cancelled", detail.Event.Status)
 }
 
-// TestEvent_TakedownRequiresAdmin keeps the admin takedown route behind the
-// admin role.
 func TestEvent_TakedownRequiresAdmin(t *testing.T) {
 	env := getTestEnv()
 	ev := createEventRaw(t, env, newEO())
@@ -145,7 +129,6 @@ func TestEvent_Customer_ViewsWithSeats(t *testing.T) {
 
 	ev := createEventRaw(t, env, newEO())
 
-	// No approval step: the seats exist as soon as create returns.
 	detail := env.eventDetail(t, ev.ID)
 	require.NotEmpty(t, detail.TicketTypes)
 	assert.Greater(t, detail.TicketTypes[0].Available, 0)
@@ -161,8 +144,6 @@ func TestEvent_Admin_CannotCreate(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 }
 
-// TestEvent_RequiresIdentity verifies RequireRole rejects a request that carries
-// no gateway-injected identity headers at all.
 func TestEvent_RequiresIdentity(t *testing.T) {
 	env := getTestEnv()
 

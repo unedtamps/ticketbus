@@ -8,7 +8,6 @@ import (
 	"github.com/unedtamps/ticketbus/pkg/dto"
 )
 
-// EventRepository defines the persistence contract for events and ticket types.
 type EventRepository interface {
 	CreateEvent(ctx context.Context, event *Event) error
 	UpdateEvent(ctx context.Context, event *Event) error
@@ -27,11 +26,9 @@ type EventRepository interface {
 	OrganizerSummary(ctx context.Context, organizerID string) (*OrganizerSummary, error)
 	FindAll(ctx context.Context, status string, limit, offset int) ([]Event, int, error)
 
-	// Ticket types
 	CreateTicketTypes(ctx context.Context, types []TicketType) error
 	ListTicketTypesByEvent(ctx context.Context, eventID string) ([]TicketType, error)
 
-	// Payouts
 	UpsertPayoutAccount(ctx context.Context, acct *OrganizerPayoutAccount) error
 	FindPayoutAccount(ctx context.Context, organizerID string) (*OrganizerPayoutAccount, error)
 	// RequestPayout inserts the next payout attempt for an event and, when the
@@ -46,8 +43,6 @@ type EventRepository interface {
 		attempt *EventPayoutAttempt,
 		payload func(attempt int) any,
 	) (bool, error)
-	// CountPaidOutAttemptsByOrganizer counts an organizer's settled payouts
-	// across every event — the first_payout risk trigger.
 	CountPaidOutAttemptsByOrganizer(ctx context.Context, organizerID string) (int, error)
 	// ApprovePayoutAttempt moves an under_review attempt to pending, dismisses
 	// the event's open complaints, and writes the payout.requested outbox row
@@ -62,14 +57,11 @@ type EventRepository interface {
 	// event.cancelled outbox row (with the snapshotted bookers) in one
 	// transaction.
 	RejectPayoutAttempt(ctx context.Context, eventID string, attempt int, review ReviewDecision, bookers []dto.EventCancelledBooker, payload any) (bool, error)
-	// ListPayoutAttempts returns every payout attempt of an event, oldest
-	// attempt first.
 	ListPayoutAttempts(ctx context.Context, eventID string) ([]EventPayoutAttempt, error)
 	// ListPayoutAttemptsForAdmin returns the newest attempt of every event that
 	// has one, newest first — the admin payout queue. An empty status returns
 	// every attempt; otherwise only that status.
 	ListPayoutAttemptsForAdmin(ctx context.Context, status string, limit int) ([]AdminPayoutRow, error)
-	// PayoutSummary aggregates the attempts of an event into its payout state.
 	PayoutSummary(ctx context.Context, eventID string) (*EventPayoutSummary, error)
 	// CollectableRupiah returns what a new payout attempt would actually send:
 	// confirmed booking revenue minus everything already paid out. Zero means
@@ -79,13 +71,11 @@ type EventRepository interface {
 	// still pending. Returns false for duplicate deliveries.
 	SetPayoutResult(ctx context.Context, eventID string, attempt int, status dto.PayoutStatus, amountRupiah int64, providerRef, reason string) (bool, error)
 
-	// Payout evidence (proof uploaded for a held attempt).
 	// AttachPayoutEvidence inserts one proof submission, allocating its round,
 	// and moves the attempt needs_proof → under_review atomically.
 	AttachPayoutEvidence(ctx context.Context, ev *PayoutEvidence) error
 	ListPayoutEvidence(ctx context.Context, eventID string) ([]PayoutEvidence, error)
 
-	// Buyer complaints.
 	// FindConfirmedBookingID returns the id of the user's confirmed booking for
 	// the event; pgx.ErrNoRows when there is none.
 	FindConfirmedBookingID(ctx context.Context, eventID, userID string) (string, error)
@@ -94,7 +84,6 @@ type EventRepository interface {
 	ListComplaints(ctx context.Context, eventID string) ([]EventComplaint, error)
 	CountOpenComplaints(ctx context.Context, eventID string) (int, error)
 
-	// SetEventImage records the object key of the event's photo.
 	SetEventImage(ctx context.Context, eventID, imageKey string) error
 }
 
@@ -105,12 +94,10 @@ type ImageStorage interface {
 	PublicURL(key string) string
 }
 
-// SeatReader reads live seat availability from PostgreSQL.
 type SeatReader interface {
 	Available(ctx context.Context, eventID, ticketTypeID string) int
 }
 
-// SeatInitializer creates the PostgreSQL availability state for a published event.
 type SeatInitializer interface {
 	Init(ctx context.Context, eventID, ticketTypeID string, total int) error
 	SetPrice(ctx context.Context, eventID, ticketTypeID string, price int) error
@@ -124,7 +111,6 @@ type OutboxEvent struct {
 	Payload any
 }
 
-// BookingRepository defines the persistence contract for bookings.
 type BookingRepository interface {
 	// CreateReservation atomically inserts the booking with its idempotency
 	// key, decrements seat counters, writes the items, and writes the outbox
@@ -153,7 +139,6 @@ type PaymentClient interface {
 	InitiateTxnForBooking(ctx context.Context, bookingID, eventID, userID, email string, amountRupiah int, expiresAt time.Time) error
 }
 
-// SeatCounter defines the contract for atomic seat capacity tracking (PostgreSQL).
 type SeatCounter interface {
 	Init(ctx context.Context, eventID, ticketTypeID string, total int) error
 	Reserve(ctx context.Context, eventID, ticketTypeID string, qty int) error
@@ -163,7 +148,6 @@ type SeatCounter interface {
 	GetPrice(ctx context.Context, eventID, ticketTypeID string) (int, error)
 }
 
-// EventConsumer defines the contract for consuming events from other services.
 type EventConsumer interface {
 	OnPaymentCompleted(ctx context.Context, fn func(ctx context.Context, bookingID, transactionID string) error)
 	OnPaymentExpired(ctx context.Context, fn func(ctx context.Context, bookingID string) error)
@@ -173,7 +157,6 @@ type EventConsumer interface {
 	Close() error
 }
 
-// EventStatusRepository provides event status for guard checks.
 type EventStatusRepository interface {
 	IsPublished(ctx context.Context, eventID string) (bool, error)
 	// EventWindow returns the event status and its reservation window. It is

@@ -18,9 +18,6 @@ import { ProofUploadForm } from "@/components/payouts/proof-upload-form";
 import { payoutBadgeClass } from "@/lib/payout";
 import type { EventPayout } from "@/types";
 
-// Organizer-facing payout detail for one event: hold window, review state,
-// complaints, proof rounds and the attempt history. Self-contained so both the
-// dashboard row menu and a post-request redirect can mount it by event id.
 export function EoPayoutPanel({
   eventID,
   onClose,

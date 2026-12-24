@@ -6,9 +6,6 @@ import { api } from "@/lib/api-client";
 import { ComplaintList } from "@/components/payouts/complaint-list";
 import type { EventComplaint } from "@/types";
 
-// Buyer complaints filed against one event, shown to the organizer who owns it
-// (and to admins). Strictly read-only: complaints are resolved during payout
-// review, never from this card.
 export function EventComplaintsCard({ eventID }: { eventID: string }) {
   const complaintsQuery = useQuery({
     queryKey: ["eventComplaints", eventID],

@@ -46,10 +46,6 @@ function makeBurst(originX: number, originY: number, count: number, spreadRad: n
   return out;
 }
 
-/**
- * One-shot celebratory confetti canvas overlay. Fires on mount, respects
- * prefers-reduced-motion, and unmounts once every particle has settled.
- */
 export function ConfettiBurst() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [done, setDone] = useState(false);
@@ -78,7 +74,6 @@ export function ConfettiBurst() {
     resize();
     window.addEventListener("resize", resize);
 
-    // Center celebratory pop + two softer angled side bursts.
     const particles: Particle[] = [
       ...makeBurst(width * 0.5, height * 0.32, 48, Math.PI * 0.9, -Math.PI / 2),
       ...makeBurst(width * 0.22, height * 0.42, 24, Math.PI * 0.5, -Math.PI * 0.35),
@@ -98,8 +93,8 @@ export function ConfettiBurst() {
         if (p.life >= p.maxLife || p.y > height + 40) continue;
         alive += 1;
 
-        p.vy += 0.22; // gravity
-        p.vx *= 0.988; // air drag
+        p.vy += 0.22;
+        p.vx *= 0.988;
         p.vy *= 0.992;
         p.tilt += p.tiltSpeed;
         p.rotation += p.spin;
@@ -123,7 +118,6 @@ export function ConfettiBurst() {
           ctx.arc(0, 0, p.w * 0.38, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Cosine scale mimics paper fluttering in 3D without extra transforms.
           const scaleY = Math.cos(p.tilt);
           ctx.fillRect(-p.w / 2, (-p.h / 2) * scaleY, p.w, p.h * scaleY);
         }

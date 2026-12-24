@@ -82,8 +82,6 @@ export default function EventPage() {
   >({});
   const reserveKeyRef = useRef<string | null>(null);
 
-  // A new selection is a new intent, so it gets a new key. A retry of the same
-  // selection keeps the existing key.
   useEffect(() => {
     reserveKeyRef.current = null;
   }, [selectedTickets]);
@@ -113,8 +111,6 @@ export default function EventPage() {
       router.push("/checkout/" + data.booking_id);
     },
     onError: (err: Error & { status?: number }) => {
-      // Keep the key on a network/5xx failure so the retry can replay. A 4xx
-      // is a definitive answer, so the next attempt is a new intent.
       if (err.status !== undefined && err.status < 500) {
         reserveKeyRef.current = null;
       }
@@ -124,7 +120,6 @@ export default function EventPage() {
 
   const event = eventQuery.data;
   const hasSelection = Object.values(selectedTickets).some((q) => q > 0);
-  // The server enforces the reservation window; this only drives the UI.
   const reservationsOpen = event?.event.reservations_open !== false;
   const onSaleNow = event?.event.status === "published";
   const canOrder = hydrated && (!user || isCustomer);
@@ -191,13 +186,10 @@ export default function EventPage() {
   }
 
   const eventCategory = getEventCategory(event.event.category);
-  // Only the organizer who owns the event may cancel it; other EOs browsing
-  // this page get nothing but the read-only info.
   const isOwner = isEO && !!user && user.id === event.event.organizer_id;
 
   return (
     <div className="max-w-5xl mx-auto">
-      {/* Banner */}
       <div className="relative h-[220px] md:h-[260px] w-full rounded-[20px] overflow-hidden bg-[#F0F5FF] mb-6">
         {event.event.image_url ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -233,7 +225,6 @@ export default function EventPage() {
       </div>
 
       <div className="grid lg:grid-cols-[1fr_380px] gap-8 items-start">
-        {/* Left: title, meta, description */}
         <div>
           <div className="mb-3">
             <span
@@ -298,7 +289,6 @@ export default function EventPage() {
           )}
         </div>
 
-        {/* Right: booking panel */}
         <div className="card p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h2 className="font-[family-name:var(--font-display)] text-[22px] text-[#16224A]">

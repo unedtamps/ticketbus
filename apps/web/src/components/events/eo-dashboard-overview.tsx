@@ -187,7 +187,6 @@ export function EoDashboardOverview({ userName }: { userName: string }) {
     },
   ];
 
-  // Top 6 events by confirmed revenue (or most recent when none have sales yet).
   const chartEvents = [...allEvents]
     .sort((a, b) => (b.confirmed_revenue_rupiah || 0) - (a.confirmed_revenue_rupiah || 0))
     .slice(0, 6);
@@ -198,8 +197,6 @@ export function EoDashboardOverview({ userName }: { userName: string }) {
 
   const settledPct = totalConfirmed > 0 ? Math.min(100, Math.round((totalPaidOut / totalConfirmed) * 100)) : 0;
 
-  // Categories with at least one event, ordered by the canonical list so the
-  // card stays stable as events are added.
   const categorySegments = EVENT_CATEGORIES.map((meta) => ({
     meta,
     count: allEvents.filter((e) => getEventCategory(e.category).value === meta.value).length,
@@ -239,7 +236,6 @@ export function EoDashboardOverview({ userName }: { userName: string }) {
         </div>
       </div>
 
-      {/* 4 KPI Stat Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 mb-6 fade-up">
         <div className="card p-4">
           <div className="flex items-center justify-between mb-2">
@@ -312,7 +308,6 @@ export function EoDashboardOverview({ userName }: { userName: string }) {
         </div>
       </div>
 
-      {/* Charts Grid */}
       {eventsQuery.isLoading ? (
         <div className="card text-center py-14 mb-6">
           <Loader2 className="w-5 h-5 text-[#C9D4E8] animate-spin mx-auto mb-2" />
@@ -320,7 +315,6 @@ export function EoDashboardOverview({ userName }: { userName: string }) {
         </div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr] mb-6">
-          {/* Revenue vs Paid Out Bar Chart */}
           <section className="card p-5">
             <div className="flex items-start justify-between gap-4 mb-5">
               <div>
@@ -399,7 +393,6 @@ export function EoDashboardOverview({ userName }: { userName: string }) {
             )}
           </section>
 
-          {/* Event Status Donut Chart */}
           <section className="card p-5 flex flex-col justify-between gap-5">
             <div>
               <h2 className="font-[family-name:var(--font-display)] text-lg text-[#16224A]">
@@ -431,7 +424,6 @@ export function EoDashboardOverview({ userName }: { userName: string }) {
         </div>
       )}
 
-      {/* Events by Category */}
       {!eventsQuery.isLoading && (
         <section className="card p-5 mb-6">
           <div className="flex items-start justify-between gap-4 mb-4">
@@ -489,7 +481,6 @@ export function EoDashboardOverview({ userName }: { userName: string }) {
         </section>
       )}
 
-      {/* Payout Status Distribution + Quick Links */}
       {!eventsQuery.isLoading && (
         <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
           <section className="card p-5">

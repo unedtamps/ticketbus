@@ -12,9 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestE2E_ReserveIdempotency proves the gateway, forward-auth, ticketing
-// handler, and the (user_id, idempotency_key) index replay one intent instead
-// of holding seats twice.
 func TestE2E_ReserveIdempotency(t *testing.T) {
 	env := getTestEnv()
 	eventID, ticketTypes := env.publishedEvent(t)

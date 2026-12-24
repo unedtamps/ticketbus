@@ -2,9 +2,6 @@
 
 package e2e
 
-// journey_test.go — the full purchase path through the gateway, plus the
-// gateway's own authentication contract.
-
 import (
 	"net/http"
 	"testing"
@@ -13,12 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestGateway_RequiresIdentity verifies the forward-auth contract: the gateway
-// rejects protected routes without a token and accepts them with one, injecting
-// the identity headers the upstream services trust.
-//
-// This is the one behaviour the per-service suites structurally cannot check —
-// they synthesize X-Authenticated-* headers themselves.
 func TestGateway_RequiresIdentity(t *testing.T) {
 	env := getTestEnv()
 
@@ -41,8 +32,6 @@ func TestGateway_RequiresIdentity(t *testing.T) {
 	t.Run("valid token is accepted and identity reaches the service", func(t *testing.T) {
 		eo := env.registerEO(t)
 
-		// The created event's organizer_id can only come from the JWT claims,
-		// copied by Traefik from auth's /api/auth/verify response headers.
 		created := env.createEvent(t, eo, 100)
 		detail := env.fetchEvent(t, created.Event.ID)
 		require.NotEmpty(t, detail.Event.ID)
@@ -65,34 +54,23 @@ func TestGateway_RequiresIdentity(t *testing.T) {
 	})
 }
 
-// TestE2E_FullBookingJourney walks the whole purchase path: an organizer creates
-// an event (published immediately), a customer reserves a ticket and pays, and
-// the booking ends up confirmed rather than pending.
 func TestE2E_FullBookingJourney(t *testing.T) {
 	env := getTestEnv()
 
-	// 1. EO creates an event — it publishes immediately and its seats are
-	// seeded on create, so it is bookable with no approval step.
 	eventID, ticketTypes := env.publishedEvent(t)
 	tt := ticketTypes[0]
 
-	// 2. Customer reserves a ticket.
 	cust := env.registerCustomer(t)
 	bookingID := env.reserve(t, cust, eventID, tt.ID, 1, tt.PriceRupiah)
 	require.Equal(t, "pending", env.getBooking(t, cust, bookingID).Status)
 
-	// 3. Customer pays and the gateway reports success.
 	env.settleBooking(t, cust, bookingID)
 
-	// 4. The booking is no longer pending.
 	confirmed := env.getBooking(t, cust, bookingID)
 	assert.Equal(t, "confirmed", confirmed.Status)
 	assert.Equal(t, "completed", env.paymentStatus(t, cust, bookingID))
 }
 
-// TestE2E_Webhook_RealGatewayPayload replays a verbatim provider payload through
-// the public webhook route, proving the handler accepts the real wire format
-// (session id in data.payment_session_id) and not just our own envelope.
 func TestE2E_Webhook_RealGatewayPayload(t *testing.T) {
 	env := getTestEnv()
 

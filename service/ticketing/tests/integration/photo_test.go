@@ -2,9 +2,6 @@
 
 package integration
 
-// photo_test.go — TestPhoto_*: event photo upload through the public API, with
-// pkg/s3 pointed at the in-process fake S3 endpoint (signing included).
-
 import (
 	"bytes"
 	"encoding/json"
@@ -18,14 +15,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pngBytes starts with a real PNG signature: the handler sniffs content types
-// from the bytes, so a renamed text file must not pass as an image.
 var pngBytes = append(
 	[]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'},
 	bytes.Repeat([]byte{0}, 16)...,
 )
 
-// gifBytes has the GIF signature — a real image format we deliberately reject.
 var gifBytes = append([]byte("GIF89a"), bytes.Repeat([]byte{0}, 16)...)
 
 func postMultipart(t *testing.T, url, field, filename string, data []byte, headers map[string]string) (int, []byte) {
@@ -72,12 +66,9 @@ func TestPhoto_UploadAndFetch(t *testing.T) {
 	assert.True(t, strings.HasPrefix(resp.Data.ImageURL, prefix),
 		"image_url %q must point into the fake bucket under the event", resp.Data.ImageURL)
 
-	// The object really landed in the fake store under the key in the URL
-	// (the fake stores paths verbatim, bucket segment included).
 	key := strings.TrimPrefix(resp.Data.ImageURL, env.fakeS3.url+"/")
 	assert.NotEmpty(t, env.fakeS3.get(key), "uploaded object missing for key %q", key)
 
-	// The public event detail carries the same URL.
 	resp2, body2, err := doJSON(http.MethodGet, env.apiURL+"/api/events/"+ev.ID, nil, nil)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp2.StatusCode, "%s", body2)
@@ -115,8 +106,6 @@ func TestPhoto_RejectsOversized(t *testing.T) {
 	eo := newEO()
 	ev := createEventRaw(t, env, eo)
 
-	// Above the 5 MB service limit but below the 6 MB body cap, so the
-	// service-level check is what rejects this one.
 	big := append(append([]byte{}, pngBytes...), bytes.Repeat([]byte{0}, 5<<20)...)
 	code, body := postMultipart(
 		t, env.apiURL+"/api/events/"+ev.ID+"/photo", "photo", "huge.png", big, eo.headers,

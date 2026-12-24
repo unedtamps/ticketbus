@@ -17,8 +17,6 @@ interface ComplaintListProps {
   hideHeader?: boolean;
 }
 
-// Buyer complaints attached to one event. Shown to the organizer (context for
-// a held payout) and to the admin reviewing it.
 export function ComplaintList({
   complaints,
   openCount,

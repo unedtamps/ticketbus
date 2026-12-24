@@ -6,14 +6,11 @@ import (
 	sharedhttp "github.com/unedtamps/ticketbus/pkg/http"
 )
 
-// Routes registers the event HTTP routes onto the provided router.
 func (h *EventHandler) Routes(r chi.Router) chi.Router {
 
-	// Public routes
 	r.Get("/api/events", h.ListPublished)
 	r.Get("/api/events/{id}", h.GetEvent)
 
-	// EO routes
 	r.Group(func(r chi.Router) {
 		r.Use(sharedhttp.WithUserContext)
 		r.With(sharedhttp.RequireRole(sdomain.RoleEO)).Post("/api/events", h.CreateEvent)
@@ -38,13 +35,10 @@ func (h *EventHandler) Routes(r chi.Router) chi.Router {
 		r.With(sharedhttp.RequireRole(sdomain.RoleEO)).
 			Post("/api/events/{id}/photo", h.UploadEventPhoto)
 
-		// Complaint visibility for the event owner or an admin; the service
-		// checks ownership.
 		r.With(sharedhttp.RequireRole(sdomain.RoleEO, sdomain.RoleAdmin)).
 			Get("/api/events/{id}/complaints", h.ListEventComplaints)
 	})
 
-	// Customer routes
 	r.Group(func(r chi.Router) {
 		r.Use(sharedhttp.WithUserContext)
 		r.With(sharedhttp.RequireRole(sdomain.RoleCustomer)).
@@ -53,7 +47,6 @@ func (h *EventHandler) Routes(r chi.Router) chi.Router {
 			Get("/api/events/{id}/complaints/mine", h.GetMyComplaint)
 	})
 
-	// Admin routes
 	r.Group(func(r chi.Router) {
 		r.Use(sharedhttp.WithUserContext)
 		r.With(sharedhttp.RequireRole(sdomain.RoleAdmin)).Get("/api/admin/events", h.ListAll)

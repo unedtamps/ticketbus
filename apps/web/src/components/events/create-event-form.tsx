@@ -40,10 +40,8 @@ const STEPS = ["Detail & Tiket", "Review"] as const;
 const MAX_POSTER_BYTES = 5 * 1024 * 1024;
 
 interface CreateEventFormProps {
-  /** Destination for the secondary button after publishing. */
   afterHref?: string;
   afterLabel?: string;
-  /** Narrow container alignment; dashboard pages align left beside the sidebar. */
   centered?: boolean;
 }
 
@@ -187,8 +185,6 @@ export function CreateEventForm({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    // The primary button is type="button" until the review step, so a stray
-    // submit (Enter key) must never publish a half-filled event.
     if (step !== 2) return;
     if (createMutation.isPending) return;
     createMutation.mutate(buildPayload());

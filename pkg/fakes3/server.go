@@ -7,10 +7,6 @@
 //   - GET  /{bucket}/{key...}    — GetObject (or GetBucketLocation when ?location)
 //   - HEAD /{bucket}/{key...}    — HeadObject / HeadBucket
 //   - DELETE /{bucket}/{key...}  — DeleteObject
-//
-// Using fake-s3 lets both integration and E2E tests exercise the real pkg/s3
-// client (including SigV4 request signing) without MinIO, R2 credentials, or
-// local-filesystem fallbacks inside production services.
 package fakes3
 
 import (
@@ -27,20 +23,17 @@ import (
 	"sync"
 )
 
-// Object is one stored S3 object.
 type Object struct {
 	Body        []byte
 	ContentType string
 	ETag        string
 }
 
-// Server holds in-memory S3 objects behind an HTTP handler.
 type Server struct {
 	mu      sync.RWMutex
-	objects map[string]Object // key: "{bucket}/{objectKey}"
+	objects map[string]Object
 }
 
-// NewServer creates an empty in-memory S3 server.
 func NewServer() *Server {
 	return &Server{
 		objects: make(map[string]Object),
@@ -69,8 +62,6 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Bucket-level requests have no "/" after the bucket name (e.g.
-	// GET /{bucket}?location or HEAD /{bucket}).
 	if !strings.Contains(fullKey, "/") {
 		s.handleBucket(w, r)
 		return
@@ -163,7 +154,6 @@ func readS3Body(r *http.Request) ([]byte, error) {
 		if _, err := io.CopyN(&out, br, n); err != nil {
 			return nil, err
 		}
-		// Consume the CRLF terminating the chunk payload.
 		if _, err := br.ReadString('\n'); err != nil && err != io.EOF {
 			return nil, err
 		}
@@ -207,8 +197,6 @@ func (s *Server) handleDelete(w http.ResponseWriter, fullKey string) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Get returns a copy of the stored object for "{bucket}/{key}" (or a raw path
-// key when key is empty).
 func (s *Server) Get(fullKey string) (Object, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -222,14 +210,12 @@ func (s *Server) Get(fullKey string) (Object, bool) {
 	return obj, true
 }
 
-// Count returns how many objects are currently stored.
 func (s *Server) Count() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return len(s.objects)
 }
 
-// Reset removes all stored objects.
 func (s *Server) Reset() {
 	s.mu.Lock()
 	s.objects = make(map[string]Object)

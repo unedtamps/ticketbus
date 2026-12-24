@@ -2,16 +2,6 @@
 
 package e2e
 
-// concurrency_test.go — seat invariants under parallel load.
-//
-// The original suite asserted these by querying Postgres directly. This one is
-// black-box, so the invariant is re-derived from one observable quantity:
-//
-//	confirmed = capacity - available
-//
-// If that equals the quantity this test actually settled, seats were neither
-// oversold, lost, nor double-released.
-
 import (
 	"net/http"
 	"sync"
@@ -21,24 +11,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestE2E_ConcurrentReservations_NoOversell fires parallel reservations against a
-// deliberately small ticket type so contention is real, settles everything the
-// gateway accepted, and checks the seat ledger balances.
 func TestE2E_ConcurrentReservations_NoOversell(t *testing.T) {
 	env := getTestEnv()
 
-	// VIP holds 20 seats in the fixture, so compete for the GA type (80 seats)
-	// with 10 customers each trying to take 12 — three can win, the rest must be
-	// rejected rather than oversold.
 	const contenders = 10
 	const qty = 12
 
 	ev := env.createEvent(t, env.registerEO(t), 100)
 	eventID := ev.Event.ID
 
-	// Seats are seeded on create, so pick the ticket type with the largest
-	// capacity to make the contention maths about reservations, not about a
-	// 20-seat ceiling.
 	var chosen *ticketType
 	pollFor(t, 30*pollInterval, pollInterval, func() bool {
 		for i, tt := range env.fetchEvent(t, eventID).TicketTypes {
@@ -83,7 +64,7 @@ func TestE2E_ConcurrentReservations_NoOversell(t *testing.T) {
 			}, headers)
 			codes <- status
 			if err != nil || status != http.StatusCreated {
-				return // oversubscribed or rejected: not an accepted reservation
+				return
 			}
 
 			var out struct {
@@ -116,20 +97,16 @@ func TestE2E_ConcurrentReservations_NoOversell(t *testing.T) {
 	require.Equal(t, accepted201, len(wins),
 		"every 201 reserve must yield a booking id")
 
-	// The invariant that matters: capacity must never be oversold.
 	require.LessOrEqual(t, len(wins)*qty, capacity,
 		"accepted reservations exceed capacity: %d x %d > %d", len(wins), qty, capacity)
 	require.Greater(t, len(wins), 0, "no reservation succeeded; the test proved nothing")
 
-	// Settle every accepted reservation through the gateway.
 	wantConfirmed := 0
 	for _, w := range wins {
 		env.settleBooking(t, w.account, w.bookingID)
 		wantConfirmed += qty
 	}
 
-	// Wait for the Kafka round trip to land every confirmation before reading
-	// the ledger, otherwise available is still settling.
 	pollFor(t, settleTimeout, pollInterval, func() bool {
 		return capacity-env.availableSeats(t, eventID, ttID) == wantConfirmed
 	}, "every settled booking to be reflected in seat availability")

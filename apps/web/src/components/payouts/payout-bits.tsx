@@ -20,7 +20,6 @@ const TRIGGER_ICON: Record<string, typeof AlertTriangle> = {
   high_amount: TrendingUp,
 };
 
-// Small chips explaining why a payout was pulled into manual review.
 export function ReviewReasonBadges({ reasons }: { reasons?: string[] }) {
   if (!reasons || reasons.length === 0) return null;
   return (
@@ -41,16 +40,11 @@ export function ReviewReasonBadges({ reasons }: { reasons?: string[] }) {
   );
 }
 
-// The post-event complaint hold window. payout_eligible comes from the server;
-// the countdown only makes the wait legible. The window can be long gone while
-// the payout is still ineligible (a review is unresolved), so check the clock
-// before blaming the complaint window.
 export function HoldWindowNote({ payout }: { payout: EventPayout }) {
   const now = useNow();
 
   if (!payout.hold_window_ends_at && payout.payout_eligible === undefined) return null;
 
-  // Eligible: the window has passed and nothing blocks the payout.
   if (payout.payout_eligible) {
     return (
       <div className="flex items-start gap-2 rounded-xl border border-[#E4EAF4] bg-[#F6F9FC] px-3 py-2.5">
@@ -62,11 +56,7 @@ export function HoldWindowNote({ payout }: { payout: EventPayout }) {
     );
   }
 
-  // Eligibility is decided by the server, but the hold window may already be
-  // closed: the blocker is the review state, not the complaint window.
   if (payout.hold_window_ends_at) {
-    // Pre-hydration: no client clock yet, so render nothing rather than flash
-    // the wrong explanation.
     if (now === 0) return null;
 
     if (new Date(payout.hold_window_ends_at).getTime() <= now) {
@@ -93,7 +83,6 @@ export function HoldWindowNote({ payout }: { payout: EventPayout }) {
     }
   }
 
-  // The window is genuinely still running.
   return (
     <div className="flex items-start gap-2 rounded-xl border border-[#FFF4CC] bg-[#FFFDF5] px-3 py-2.5">
       <Clock className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-[#8A6400]" />

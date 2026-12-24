@@ -78,7 +78,6 @@ export function waitForOrganizer(baseURL, token) {
   }
 }
 
-// Events publish immediately on create, so callers have no /approve step.
 export function createEvent(baseURL, token, name, qty) {
   const future = new Date(Date.now() + 30 * 86400000).toISOString();
   const futureEnd = new Date(Date.now() + 30 * 86400000 + 3 * 3600000).toISOString();

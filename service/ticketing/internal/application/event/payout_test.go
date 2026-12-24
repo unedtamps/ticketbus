@@ -34,14 +34,10 @@ func payoutAccount() *domain.OrganizerPayoutAccount {
 	}
 }
 
-// stubCleanPayoutGate removes every risk trigger: no complaints, the organizer
-// has been paid out before, and the collectable amount is below the threshold.
 func stubCleanPayoutGate(repo *mocks.MockEventRepository, ctx context.Context, eventID, organizerID string) {
 	repo.On("ListPayoutAttempts", ctx, eventID).Return([]domain.EventPayoutAttempt{}, nil)
 	repo.On("CountOpenComplaints", ctx, eventID).Return(0, nil)
 	repo.On("CountPaidOutAttemptsByOrganizer", ctx, organizerID).Return(1, nil)
-	// Read once per request: the same value fills the attempt and feeds the
-	// high-amount trigger.
 	repo.On("CollectableRupiah", ctx, eventID).Return(int64(250_000)).Once()
 }
 
@@ -58,8 +54,6 @@ func TestRequestPayout_Success(t *testing.T) {
 		mock.AnythingOfType("func(int) interface {}")).
 		Run(func(args mock.Arguments) {
 			captured = args.Get(1).(*domain.EventPayoutAttempt)
-			// The repository allocates the attempt number; the payload builder
-			// receives it.
 			payload := args.Get(2).(func(int) any)(3)
 			req, ok := payload.(sdomain.PayoutRequested)
 			require.True(t, ok)
@@ -76,8 +70,6 @@ func TestRequestPayout_Success(t *testing.T) {
 
 	assert.Equal(t, sdomain.PayoutStatusPending, payout.Status)
 	assert.Empty(t, payout.ReviewReasons)
-	// A clean request is not held, so it must already carry the amount the
-	// gateway will send instead of a placeholder 0.
 	assert.Equal(t, int64(250_000), payout.AmountRupiah)
 	assert.Equal(t, "BCA", payout.BankCode)
 	assert.Equal(t, "1234567890", payout.BankAccountNumber)
@@ -87,8 +79,6 @@ func TestRequestPayout_Success(t *testing.T) {
 	assert.Equal(t, payout.ID, captured.ID)
 }
 
-// TestRequestPayout_FirstPayoutHeldForProof covers trigger 2: an organizer's
-// very first payout needs proof and admin review, never the gateway.
 func TestRequestPayout_FirstPayoutHeldForProof(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -111,8 +101,6 @@ func TestRequestPayout_FirstPayoutHeldForProof(t *testing.T) {
 	assert.Equal(t, []string{domain.ReviewReasonFirstPayout}, payout.ReviewReasons)
 }
 
-// TestRequestPayout_ComplaintHeldForProof covers trigger 1: an open buyer
-// complaint holds the money until an admin looks at it.
 func TestRequestPayout_ComplaintHeldForProof(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -135,7 +123,6 @@ func TestRequestPayout_ComplaintHeldForProof(t *testing.T) {
 	assert.Equal(t, []string{domain.ReviewReasonComplaint}, payout.ReviewReasons)
 }
 
-// TestRequestPayout_HighAmountHeldForProof covers trigger 3.
 func TestRequestPayout_HighAmountHeldForProof(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -156,13 +143,9 @@ func TestRequestPayout_HighAmountHeldForProof(t *testing.T) {
 
 	assert.Equal(t, sdomain.PayoutStatusNeedsProof, payout.Status)
 	assert.Equal(t, []string{domain.ReviewReasonHighAmount}, payout.ReviewReasons)
-	// A held attempt must still show its amount: it is what the admin reviews
-	// and what the gateway sends once approved.
 	assert.Equal(t, int64(10_000_000), payout.AmountRupiah)
 }
 
-// TestRequestPayout_AllTriggersRecorded keeps the reasons ordered and complete
-// when several triggers fire together.
 func TestRequestPayout_AllTriggersRecorded(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -189,8 +172,6 @@ func TestRequestPayout_AllTriggersRecorded(t *testing.T) {
 	}, payout.ReviewReasons)
 }
 
-// TestRequestPayout_HoldWindowActive keeps the money put while buyers can still
-// complain.
 func TestRequestPayout_HoldWindowActive(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -205,7 +186,6 @@ func TestRequestPayout_HoldWindowActive(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrPayoutHoldWindowActive)
 }
 
-// TestRequestPayout_RejectedEvent refuses a payout an admin already rejected.
 func TestRequestPayout_RejectedEvent(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -221,8 +201,6 @@ func TestRequestPayout_RejectedEvent(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrPayoutRejected)
 }
 
-// TestRequestPayout_NeedsProofInFlight blocks a second request while the first
-// one waits for the organizer's proof.
 func TestRequestPayout_NeedsProofInFlight(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -302,8 +280,6 @@ func TestRequestPayout_AlreadyInFlight(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrPayoutInFlight)
 }
 
-// TestRetryPayoutAsAdmin_StampsCollectableAmount proves a retry records what it
-// will send, so the attempt is not a 0-amount row while it is in flight.
 func TestRetryPayoutAsAdmin_StampsCollectableAmount(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -332,9 +308,6 @@ func TestRetryPayoutAsAdmin_StampsCollectableAmount(t *testing.T) {
 	assert.Equal(t, int64(400_000), captured.AmountRupiah)
 }
 
-// TestGetEventPayoutAsAdmin_ReportsCollectableAmount covers legacy attempts
-// whose stored amount_rupiah is NULL: the detail view still tells the admin what
-// a payout would send.
 func TestGetEventPayoutAsAdmin_ReportsCollectableAmount(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -425,7 +398,6 @@ func TestHandlePayoutCompleted_RejectsUnknownStatus(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// underReviewAttemptFixture is a newest-attempt snapshot waiting for an admin.
 func underReviewAttemptFixture() []domain.EventPayoutAttempt {
 	return []domain.EventPayoutAttempt{{
 		ID:            "pay-1",

@@ -91,7 +91,6 @@ export function EoPayoutsView() {
   const totalPaidOut = summary?.paid_out_total || 0;
   const collectableEvents = summary?.collectable_events || 0;
 
-  // Show events that have ended or already have a payout state.
   const payoutEvents = allEvents.filter((e) => {
     const ended = new Date(e.end_at).getTime() < nowMs;
     const hasState = e.payout_status && e.payout_status !== "none";
@@ -121,7 +120,6 @@ export function EoPayoutsView() {
         </button>
       </div>
 
-      {/* Bank + Summary Card */}
       <section className="rounded-xl border border-[#E4EAF4] overflow-hidden bg-white mb-7">
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 bg-[#F6F9FC] border-b border-[#E4EAF4]">
           <p className="font-[family-name:var(--font-display)] text-lg text-[#16224A]">

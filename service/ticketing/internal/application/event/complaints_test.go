@@ -15,8 +15,6 @@ import (
 	"github.com/unedtamps/ticketbus/service/ticketing/internal/domain/mocks"
 )
 
-// finishedEvent is a published event that started and ended in the past, i.e.
-// inside the complaint window when the hold window is zero.
 func finishedEvent() *domain.Event {
 	now := time.Now()
 	return &domain.Event{
@@ -86,8 +84,6 @@ func TestCreateComplaint_WindowClosed(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrComplaintWindowClosed)
 }
 
-// TestCreateComplaint_HoldWindowExtendsTheWindow shows the window is end_at +
-// holdWindow, not end_at.
 func TestCreateComplaint_HoldWindowExtendsTheWindow(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -206,8 +202,6 @@ func TestListEventComplaints_Admin(t *testing.T) {
 	assert.Empty(t, complaints)
 }
 
-// TestGetEventPayout_EnrichesSummary proves the organizer screen receives the
-// complaint window, the complaint list and the proof rounds in one payload.
 func TestGetEventPayout_EnrichesSummary(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)

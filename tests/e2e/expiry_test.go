@@ -2,9 +2,6 @@
 
 package e2e
 
-// expiry_test.go — the gateway's expired-session webhook, and the guard that
-// ignores a webhook belonging to a different session.
-
 import (
 	"net/http"
 	"testing"
@@ -13,18 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestE2E_Expiry_WebhookExpiresBooking verifies that an expired session webhook
-// expires the transaction and releases the reserved seats.
-//
-// The fake gateway sends payment_session.expired after the test expires the
-// session through its control API; the payment service writes the outbox row
-// and Kafka carries it to the ticketing consumer.
-//
-// The payment service's own expiry sweeper — which expires a transaction whose
-// deadline passed with no webhook at all — is covered by the payment service
-// suite (TestExpiry_Sweeper_ExpiresUnpaidSession), because triggering it
-// black-box requires backdating the stored deadline, and the e2e stack runs with
-// a one-hour reservation TTL.
 func TestE2E_Expiry_WebhookExpiresBooking(t *testing.T) {
 	env := getTestEnv()
 
@@ -64,9 +49,6 @@ func TestE2E_Webhook_SessionMismatchIgnored(t *testing.T) {
 	cust := env.registerCustomer(t)
 	bookingID := env.reserve(t, cust, eventID, tt.ID, 1, tt.PriceRupiah)
 
-	// Deliberately skip env.payBooking: the stored provider_ref is still empty.
-	// The transaction is created asynchronously by the outbox REST dispatcher,
-	// so wait for it to land before asserting its state.
 	env.waitPaymentStatus(t, cust, bookingID, "initiated", txnTimeout)
 
 	status := env.deliverWebhook(t, "payment_session.completed", bookingID, "ps-fake-some-other-booking")
@@ -78,9 +60,6 @@ func TestE2E_Webhook_SessionMismatchIgnored(t *testing.T) {
 		"a mismatched session id must not confirm the booking")
 }
 
-// TestE2E_Webhook_RejectsBadCallbackToken verifies the shared secret on the
-// public webhook route. The route has no forward-auth, so this token is the only
-// thing standing between an attacker and the transaction table.
 func TestE2E_Webhook_RejectsBadCallbackToken(t *testing.T) {
 	env := getTestEnv()
 

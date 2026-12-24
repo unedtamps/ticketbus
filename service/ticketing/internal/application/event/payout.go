@@ -46,7 +46,6 @@ func validAccountNumber(number string) bool {
 	return true
 }
 
-// GetPayoutAccount returns the organizer's saved payout destination.
 func (s *EventService) GetPayoutAccount(
 	ctx context.Context,
 	organizerID string,
@@ -61,7 +60,6 @@ func (s *EventService) GetPayoutAccount(
 	return acct, nil
 }
 
-// SetPayoutAccount creates or updates the organizer's payout destination.
 func (s *EventService) SetPayoutAccount(
 	ctx context.Context,
 	organizerID, bankCode, accountNumber, holderName string,
@@ -85,23 +83,6 @@ func (s *EventService) SetPayoutAccount(
 	return acct, nil
 }
 
-// RequestPayout validates the event's eligibility and applies the risk-tiered
-// payout gate.
-//
-// The request is only accepted once the event ended and the buyer complaint
-// window closed. One attempt may be in flight (pending, needs_proof,
-// under_review) and a rejected event cannot be paid out at all. Three triggers
-// hold the payout for proof and admin review:
-//
-//  1. an open buyer complaint,
-//  2. the organizer's first payout ever,
-//  3. a collectable amount at or above the high-amount threshold.
-//
-// Without a trigger the attempt goes straight to the gateway: it is inserted as
-// pending together with its payout.requested outbox row. With a trigger it is
-// inserted as needs_proof and nothing is emitted until an admin approves. Either
-// way the attempt snapshots the collectable amount, so a request that is still in
-// flight or held already shows what it will send.
 func (s *EventService) RequestPayout(
 	ctx context.Context,
 	eventID, organizerID string,
@@ -121,8 +102,6 @@ func (s *EventService) RequestPayout(
 	if !now.After(event.EndAt) {
 		return nil, domain.ErrEventNotEnded
 	}
-	// Buyers can still complain until end_at + holdWindow; the money stays put
-	// until then.
 	if now.Before(event.EndAt.Add(s.holdWindow)) {
 		return nil, domain.ErrPayoutHoldWindowActive
 	}
@@ -148,8 +127,6 @@ func (s *EventService) RequestPayout(
 		return nil, err
 	}
 
-	// What this attempt actually sends. It is also the high-amount trigger's
-	// input, so it is read once per request and reused.
 	collectable := s.repo.CollectableRupiah(ctx, event.ID)
 
 	attempt := &domain.EventPayoutAttempt{
@@ -173,9 +150,6 @@ func (s *EventService) RequestPayout(
 		attempt.ReviewReasons = reasons
 	}
 
-	// The attempt number is allocated by the repository inside the same
-	// transaction as the insert, so the payload is built once it is known. The
-	// repository only emits it when the attempt cleared the gate.
 	applied, err := s.repo.RequestPayout(ctx, attempt, func(attemptNo int) any {
 		return s.payoutRequestedPayload(event, attempt, attemptNo)
 	})
@@ -188,10 +162,6 @@ func (s *EventService) RequestPayout(
 	return attempt, nil
 }
 
-// reviewTriggers returns every risk trigger that applies to a payout request.
-// The reasons are ordered as they are evaluated so the admin queue reads
-// consistently. collectableRupiah is the amount the caller already read, so the
-// ledger is not queried twice for one request.
 func (s *EventService) reviewTriggers(ctx context.Context, event *domain.Event, collectableRupiah int64) ([]string, error) {
 	reasons := make([]string, 0, 3)
 
@@ -219,8 +189,6 @@ func (s *EventService) reviewTriggers(ctx context.Context, event *domain.Event, 
 	return reasons, nil
 }
 
-// payoutRequestedPayload builds the outbox payload for one attempt. The bank
-// destination is snapshotted, so a later account change never rewrites history.
 func (s *EventService) payoutRequestedPayload(
 	event *domain.Event,
 	attempt *domain.EventPayoutAttempt,
@@ -238,9 +206,6 @@ func (s *EventService) payoutRequestedPayload(
 	}
 }
 
-// SubmitPayoutProof stores the organizer's proof for a held attempt and moves it
-// to admin review. The images go to object storage under the attempt's evidence
-// prefix; the submission row keeps the keys, so URLs are resolved on read.
 func (s *EventService) SubmitPayoutProof(
 	ctx context.Context,
 	eventID, organizerID, clarification string,
@@ -297,8 +262,6 @@ func (s *EventService) SubmitPayoutProof(
 	return evidence, nil
 }
 
-// GetEventPayout returns the aggregated payout state for an event owned by the
-// organizer, including complaints and proof submissions.
 func (s *EventService) GetEventPayout(
 	ctx context.Context,
 	eventID, organizerID string,
@@ -313,8 +276,6 @@ func (s *EventService) GetEventPayout(
 	return s.eventPayoutSummary(ctx, event)
 }
 
-// GetEventPayoutAsAdmin is the admin view of an event's payout state; it is the
-// same summary without the ownership check.
 func (s *EventService) GetEventPayoutAsAdmin(
 	ctx context.Context,
 	eventID string,
@@ -326,8 +287,6 @@ func (s *EventService) GetEventPayoutAsAdmin(
 	return s.eventPayoutSummary(ctx, event)
 }
 
-// eventPayoutSummary loads the aggregate payout state, its complaints, its proof
-// submissions, and whether the organizer may request a payout right now.
 func (s *EventService) eventPayoutSummary(
 	ctx context.Context,
 	event *domain.Event,
@@ -336,9 +295,6 @@ func (s *EventService) eventPayoutSummary(
 	if err != nil {
 		return nil, err
 	}
-	// Legacy attempts store amount_rupiah as NULL, so a held or in-flight
-	// attempt would read as 0. The ledger query is the source of truth for what
-	// a payout would send, so the detail view reports it alongside the attempts.
 	summary.CollectableRupiah = s.repo.CollectableRupiah(ctx, event.ID)
 	complaints, err := s.repo.ListComplaints(ctx, event.ID)
 	if err != nil {
@@ -363,8 +319,6 @@ func (s *EventService) eventPayoutSummary(
 	return summary, nil
 }
 
-// payoutEligible mirrors the RequestPayout guards so the organizer's screen can
-// enable or explain the button without a failed request.
 func (s *EventService) payoutEligible(event *domain.Event, summary *domain.EventPayoutSummary) bool {
 	if event.Status != sdomain.EventStatusPublished {
 		return false
@@ -384,8 +338,6 @@ func (s *EventService) payoutEligible(event *domain.Event, summary *domain.Event
 	return true
 }
 
-// latestAttempt returns the newest payout attempt of an event, or nil when the
-// event has none.
 func (s *EventService) latestAttempt(ctx context.Context, eventID string) (*domain.EventPayoutAttempt, error) {
 	attempts, err := s.repo.ListPayoutAttempts(ctx, eventID)
 	if err != nil {
@@ -414,9 +366,6 @@ func (s *EventService) HandlePayoutCompleted(
 	return err
 }
 
-// ListAdminPayouts returns the admin payout queue: the newest attempt of every
-// event that has one, optionally filtered by status (status=under_review is the
-// review queue).
 func (s *EventService) ListAdminPayouts(
 	ctx context.Context,
 	status string,
@@ -428,9 +377,6 @@ func (s *EventService) ListAdminPayouts(
 	return s.repo.ListPayoutAttemptsForAdmin(ctx, status, limit)
 }
 
-// ApprovePayout releases a held payout: under_review → pending, the event's open
-// complaints are dismissed, and the payout.requested outbox row is written in
-// the same transaction.
 func (s *EventService) ApprovePayout(
 	ctx context.Context,
 	eventID, adminID string,
@@ -453,9 +399,6 @@ func (s *EventService) ApprovePayout(
 	return attempt, nil
 }
 
-// RequestPayoutProof sends a held payout back to the organizer: under_review →
-// needs_proof, with the admin's note stored on the attempt and on the latest
-// evidence submission so it sits next to what was uploaded.
 func (s *EventService) RequestPayoutProof(
 	ctx context.Context,
 	eventID, adminID, note string,
@@ -482,10 +425,6 @@ func (s *EventService) RequestPayoutProof(
 	return attempt, nil
 }
 
-// RejectPayout refuses a held payout: under_review → rejected, the event's open
-// complaints are upheld, the event is cancelled, and event.cancelled is written
-// to the outbox with the snapshotted bookers so the payment service refunds
-// every confirmed buyer.
 func (s *EventService) RejectPayout(
 	ctx context.Context,
 	eventID, adminID, reason string,
@@ -527,8 +466,6 @@ func (s *EventService) RejectPayout(
 	return attempt, nil
 }
 
-// underReviewAttempt resolves the event and its newest attempt, which must be
-// waiting for an admin verdict.
 func (s *EventService) underReviewAttempt(
 	ctx context.Context,
 	eventID string,
@@ -547,10 +484,6 @@ func (s *EventService) underReviewAttempt(
 	return event, attempt, nil
 }
 
-// RetryPayoutAsAdmin creates the next payout attempt for an event on an
-// admin's decision. It reuses the organizer's saved payout account and skips
-// the owner check, so an attempt stuck in failed can be re-queued without the
-// organizer having to act. The repo still enforces one attempt in flight.
 func (s *EventService) RetryPayoutAsAdmin(
 	ctx context.Context,
 	eventID string,
@@ -560,9 +493,6 @@ func (s *EventService) RetryPayoutAsAdmin(
 		return nil, domain.ErrEventNotFound
 	}
 
-	// Only a failed attempt is retryable. A paid_out attempt already moved the
-	// money, and a pending one is still in flight — creating another attempt
-	// would pay the organizer twice or duplicate work.
 	summary, err := s.repo.PayoutSummary(ctx, event.ID)
 	if err != nil {
 		return nil, err
@@ -571,10 +501,6 @@ func (s *EventService) RetryPayoutAsAdmin(
 		return nil, domain.ErrPayoutNotRetryable
 	}
 
-	// Nothing collectable means the last attempt failed with no_earnings (or
-	// every confirmed transaction was already paid out). A retry would create
-	// an attempt with amount 0 and fail identically, so it is rejected here —
-	// the UI disables the button, and this is the guard for direct API calls.
 	collectable := s.repo.CollectableRupiah(ctx, event.ID)
 	if collectable <= 0 {
 		return nil, domain.ErrPayoutNoEarnings

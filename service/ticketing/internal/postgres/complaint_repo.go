@@ -8,10 +8,6 @@ import (
 	"github.com/unedtamps/ticketbus/service/ticketing/internal/domain"
 )
 
-// FindConfirmedBookingID returns the id of the user's confirmed booking for the
-// event. Complaint eligibility hangs off it: only a buyer who actually paid can
-// complain, and one complaint per event per user is enforced by the table's
-// unique constraint.
 func (r *EventRepo) FindConfirmedBookingID(ctx context.Context, eventID, userID string) (string, error) {
 	var id string
 	err := r.pool.QueryRow(ctx, `
@@ -21,9 +17,6 @@ func (r *EventRepo) FindConfirmedBookingID(ctx context.Context, eventID, userID 
 	return id, err
 }
 
-// CreateComplaint inserts a buyer complaint. A second complaint by the same
-// user for the same event is reported as ErrComplaintAlreadyExists instead of
-// a raw unique violation.
 func (r *EventRepo) CreateComplaint(ctx context.Context, c *domain.EventComplaint) error {
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO event_complaints (event_id, booking_id, user_id, reason, description, status)
@@ -41,7 +34,6 @@ func (r *EventRepo) CreateComplaint(ctx context.Context, c *domain.EventComplain
 	return nil
 }
 
-// FindComplaintByUser returns the user's complaint for the event, if any.
 func (r *EventRepo) FindComplaintByUser(ctx context.Context, eventID, userID string) (*domain.EventComplaint, error) {
 	var c domain.EventComplaint
 	err := r.pool.QueryRow(ctx, `
@@ -57,7 +49,6 @@ func (r *EventRepo) FindComplaintByUser(ctx context.Context, eventID, userID str
 	return &c, nil
 }
 
-// ListComplaints returns every complaint filed for the event, oldest first.
 func (r *EventRepo) ListComplaints(ctx context.Context, eventID string) ([]domain.EventComplaint, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, event_id, booking_id, user_id, reason, description, status,
@@ -81,7 +72,6 @@ func (r *EventRepo) ListComplaints(ctx context.Context, eventID string) ([]domai
 	return out, rows.Err()
 }
 
-// CountOpenComplaints counts the complaints that still hold the payout gate.
 func (r *EventRepo) CountOpenComplaints(ctx context.Context, eventID string) (int, error) {
 	var n int
 	err := r.pool.QueryRow(ctx, `

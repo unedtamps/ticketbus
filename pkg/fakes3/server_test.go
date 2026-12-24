@@ -39,7 +39,6 @@ func TestFakeS3_WorksWithRealS3Client(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, fake.Count())
 
-	// Public URL download returns exact bytes and content type.
 	resp, err := http.Get(client.PublicURL(key))
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
@@ -51,7 +50,6 @@ func TestFakeS3_WorksWithRealS3Client(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, payload, got)
 
-	// In-memory inspection helper matches.
 	obj, ok := fake.Get("ticketbus-test/" + key)
 	require.True(t, ok)
 	assert.Equal(t, payload, obj.Body)
@@ -63,19 +61,16 @@ func TestFakeS3_HealthHeadDeleteAndNotFound(t *testing.T) {
 	srv := httptest.NewServer(fake.Handler())
 	defer srv.Close()
 
-	// Health endpoint.
 	resp, err := http.Get(srv.URL + "/health")
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 
-	// Missing object -> 404.
 	resp, err = http.Get(srv.URL + "/bucket/missing.png")
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 
-	// Put, Head, Delete, then 404.
 	req, err := http.NewRequest(http.MethodPut, srv.URL+"/bucket/a/b.txt", strings.NewReader("hello"))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "text/plain")

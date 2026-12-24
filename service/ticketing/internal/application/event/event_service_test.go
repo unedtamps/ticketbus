@@ -28,7 +28,6 @@ func newEventService(
 	return newEventServiceWithImages(t, repo, seatReader, mocks.NewMockImageStorage(t))
 }
 
-// newEventServiceWithImages builds a service with a caller-provided image store.
 func newEventServiceWithImages(
 	t testing.TB,
 	repo domain.EventRepository,
@@ -40,8 +39,6 @@ func newEventServiceWithImages(
 		WithPayoutPolicy(0, 10_000_000)
 }
 
-// eventServiceWithHold builds a service with an explicit post-event complaint
-// window, so hold-window behaviour can be tested without waiting.
 func eventServiceWithHold(
 	t testing.TB,
 	repo domain.EventRepository,
@@ -53,9 +50,6 @@ func eventServiceWithHold(
 		WithPayoutPolicy(hold, 10_000_000)
 }
 
-// TestCreateEvent_SeedsSeatState proves instant publishing: the seat counters
-// are initialized and priced in the same call that creates the event (approval
-// used to do this).
 func TestCreateEvent_SeedsSeatState(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -201,8 +195,6 @@ func TestUpdateEvent_Success_Draft(t *testing.T) {
 	assert.Equal(t, "New", updated.Title)
 }
 
-// A published event is editable until it starts: with no approval step, the
-// organizer still needs to fix a typo before the doors open.
 func TestUpdateEvent_Success_PublishedNotStarted(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -240,8 +232,6 @@ func TestUpdateEvent_NotOwner(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotEventOwner)
 }
 
-// Once the event has started its fields are frozen: buyers may already be
-// holding tickets for the published window.
 func TestUpdateEvent_NotEditable_PublishedStarted(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -288,9 +278,6 @@ func TestCancelEvent_Success(t *testing.T) {
 	assert.Equal(t, sdomain.EventStatusCancelled, cancelled.Status)
 }
 
-// TestCancelEvent_AfterEnd_RejectedAsOrganizer covers the self-dealing case:
-// an organizer who cancels a finished event would collect its payout and get
-// every purchase refunded. Past end_at, cancellation is admin-only.
 func TestCancelEvent_AfterEnd_RejectedAsOrganizer(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -309,8 +296,6 @@ func TestCancelEvent_AfterEnd_RejectedAsOrganizer(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrCancelAfterEnd)
 }
 
-// TestCancelEventAsAdmin_AfterEnd_Succeeds covers the escape hatch: the admin
-// path carries no organizer earnings, so it may cancel a finished event.
 func TestCancelEventAsAdmin_AfterEnd_Succeeds(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -332,8 +317,6 @@ func TestCancelEventAsAdmin_AfterEnd_Succeeds(t *testing.T) {
 	assert.Equal(t, sdomain.EventStatusCancelled, cancelled.Status)
 }
 
-// TestCancelEventAsAdmin_NotPublished confirms the admin path still refuses an
-// event that is not live, so it cannot be used to cancel a draft.
 func TestCancelEventAsAdmin_NotPublished(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -488,8 +471,6 @@ func TestOrganizerSummary(t *testing.T) {
 	assert.Equal(t, expected, got)
 }
 
-// TestCreateEvent_DefaultCategoryIsOther covers the compatibility contract:
-// a payload that omits category must still create an event, tagged "other".
 func TestCreateEvent_DefaultCategoryIsOther(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -511,8 +492,6 @@ func TestCreateEvent_DefaultCategoryIsOther(t *testing.T) {
 	assert.Equal(t, domain.DefaultEventCategory, created.Category)
 }
 
-// TestCreateEvent_NormalizesCategory: the wire value is trimmed and lowercased
-// before it is stored.
 func TestCreateEvent_NormalizesCategory(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -546,8 +525,6 @@ func TestCreateEvent_InvalidCategory(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrEventInvalidCategory)
 }
 
-// TestUpdateEvent_EmptyCategoryPreservesExisting: a legacy/partial update body
-// that omits category must not wipe what the organizer already chose.
 func TestUpdateEvent_EmptyCategoryPreservesExisting(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)
@@ -567,9 +544,6 @@ func TestUpdateEvent_EmptyCategoryPreservesExisting(t *testing.T) {
 	assert.Equal(t, "festival", updated.Category)
 }
 
-// TestUpdateEvent_EmptyCategoryDefaultsEmptyRowToOther covers rows written
-// before the column existed: an empty stored category becomes "other" rather
-// than staying blank.
 func TestUpdateEvent_EmptyCategoryDefaultsEmptyRowToOther(t *testing.T) {
 	repo := mocks.NewMockEventRepository(t)
 	seatReader := mocks.NewMockSeatReader(t)

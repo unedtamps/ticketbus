@@ -43,14 +43,10 @@ function getSnapshot() {
   return currentTime;
 }
 
-// The server has no clock to render: 0 means "not ticking yet" and renders a
-// placeholder, then hydration starts the shared clock.
 function getServerSnapshot() {
   return 0;
 }
 
-// Shared ticking clock. Returns 0 until the client clock starts, so callers can
-// render a stable server-side fallback first.
 export function useNow(): number {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

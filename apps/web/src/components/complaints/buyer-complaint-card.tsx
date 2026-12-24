@@ -26,9 +26,6 @@ const REASONS: ComplaintReason[] = [
   "other",
 ];
 
-// Buyer-facing complaint box. It only appears once the post-event window has
-// opened (or a complaint already exists), and the backend decides whether the
-// caller actually has a confirmed booking to complain about.
 export function BuyerComplaintCard({ eventID }: { eventID: string }) {
   const { user, isCustomer } = useAuth();
   const queryClient = useQueryClient();
@@ -62,8 +59,6 @@ export function BuyerComplaintCard({ eventID }: { eventID: string }) {
 
   const opensAt = new Date(data.window_opens_at).getTime();
   const closesAt = new Date(data.window_closes_at).getTime();
-  // now === 0 until the client clock starts; before that only a complaint or
-  // an explicit can_complain renders, which keeps SSR stable.
   const windowOpen = now > 0 && now >= opensAt && now <= closesAt;
 
   if (!data.complaint && !data.can_complain && !windowOpen) return null;

@@ -1,10 +1,3 @@
-# Traefik dynamic configuration for the e2e stack (docker/docker-compose.e2e.yml).
-#
-# Identical routers, rules, priorities and middlewares as traefik/dynamic.yml.
-# The only difference is the upstream addresses: services are reached by compose
-# service name over e2e-net instead of host.docker.internal, because in the e2e
-# stack they run in containers rather than on the host.
-
 http:
   middlewares:
     cors:

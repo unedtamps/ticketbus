@@ -1,7 +1,5 @@
 import type { ComplaintReason, ComplaintStatus, PayoutStatus } from "@/types";
 
-// Human labels for the payout lifecycle. "none" never renders as a badge in a
-// queue row, but the record keeps it total.
 export const PAYOUT_STATUS_LABEL: Record<PayoutStatus, string> = {
   none: "No payout",
   needs_proof: "More Proof Needed",
@@ -12,7 +10,6 @@ export const PAYOUT_STATUS_LABEL: Record<PayoutStatus, string> = {
   rejected: "Rejected — Fraud",
 };
 
-// Only the variant colours live here; the base `.badge` class supplies shape.
 export function payoutBadgeClass(status: PayoutStatus): string {
   switch (status) {
     case "paid_out":
@@ -31,7 +28,6 @@ export function payoutBadgeClass(status: PayoutStatus): string {
   }
 }
 
-// Left border accent for queue rows, matching the other admin tables.
 export function payoutRowAccent(status: PayoutStatus): string {
   switch (status) {
     case "paid_out":
@@ -49,8 +45,6 @@ export function payoutRowAccent(status: PayoutStatus): string {
   }
 }
 
-// The backend sends stable slugs; unknown ones fall back to the raw value so a
-// new trigger still shows up instead of vanishing.
 export const REVIEW_TRIGGER_LABEL: Record<string, string> = {
   complaint: "Complaint",
   first_payout: "First payout",
@@ -85,8 +79,6 @@ export function complaintBadgeClass(status: ComplaintStatus): string {
   }
 }
 
-// Statuses a reviewer has to act on. Shared by the queue counters and the
-// compact dashboard card.
 export const ACTIONABLE_PAYOUT_STATUSES: PayoutStatus[] = [
   "under_review",
   "needs_proof",

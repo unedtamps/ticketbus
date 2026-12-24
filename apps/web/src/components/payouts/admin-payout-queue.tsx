@@ -36,9 +36,6 @@ const FILTERS: { key: PayoutStatus | ""; label: string }[] = [
   { key: "rejected", label: PAYOUT_STATUS_LABEL.rejected },
 ];
 
-// amount_rupiah only counts money already transferred. An attempt still in
-// flight (pending / needs_proof / under_review) carries 0 there, so fall back to
-// the amount a retry would actually send instead of showing Rp 0.
 function payoutDisplayAmount(p: AdminPayout): number {
   return p.amount_rupiah > 0 ? p.amount_rupiah : (p.collectable_rupiah ?? 0);
 }
@@ -96,8 +93,6 @@ function RetryButton({
   );
 }
 
-// Compact review list for the admin dashboard. Pulls the whole queue once and
-// keeps only the rows a human still has to act on.
 export function AdminPayoutReviewCard() {
   const { user } = useAuth();
   const [reviewing, setReviewing] = useState<AdminPayout | null>(null);
@@ -177,7 +172,6 @@ export function AdminPayoutReviewCard() {
   );
 }
 
-// Full admin payout queue with status filters, review actions and retry.
 export function AdminPayoutQueue() {
   const { user } = useAuth();
   const queryClient = useQueryClient();

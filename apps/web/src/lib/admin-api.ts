@@ -8,7 +8,6 @@ export const adminApi = {
     return api.get<{ events: EventItem[]; total: number }>(`/api/admin/events?${qs.toString()}`);
   },
 
-  // Admin payout queue. status filters to one PayoutStatus; empty is all.
   listPayouts(status = "", limit = 50) {
     return api.get<AdminPayout[]>("/api/admin/payouts", {
       status,
@@ -16,7 +15,6 @@ export const adminApi = {
     });
   },
 
-  // Full review detail for one event: complaints, evidence rounds and notes.
   getPayoutDetail(eventID: string) {
     return api.get<EventPayout>(`/api/admin/events/${eventID}/payout`);
   },
@@ -33,15 +31,11 @@ export const adminApi = {
     return api.post<{ status: string }>(`/api/admin/events/${eventID}/payout/reject`, { reason });
   },
 
-  // Creates the next payout attempt for an event, reusing the organizer's
-  // saved account. Only valid when the current attempt failed.
   retryPayout(eventID: string) {
     return api.post<void>(`/api/admin/events/${eventID}/payout/retry`);
   },
 };
 
-// AdminPayout is one row of the admin payout queue: the newest attempt of an
-// event, with the review context the queue surfaces inline.
 export interface AdminPayout {
   event_id: string;
   event_title: string;
@@ -52,8 +46,6 @@ export interface AdminPayout {
   bank_account_holder_name: string;
   status: PayoutStatus;
   amount_rupiah: number;
-  // What a retry would actually send. Zero means there is nothing left to pay,
-  // so Retry is disabled (the backend rejects it too).
   collectable_rupiah: number;
   provider_ref?: string;
   failure_reason?: string;
@@ -72,13 +64,10 @@ export interface AdminRefund {
   customer_email: string;
   amount_rupiah: number;
   currency: string;
-  // Same four states customers see, but the admin table shows the raw value.
   status: RefundStatus;
   reason: string;
   provider_ref?: string;
   failure_reason?: string;
-  // The destination itself is not in the admin payload — only whether the
-  // customer registered one. Retry is impossible without it.
   has_destination: boolean;
   created_at: string;
   processed_at?: string;
@@ -97,8 +86,6 @@ export const adminRefundApi = {
 
 export type DeadLetterStatus = "pending" | "replayed" | "ignored";
 
-// DeadLetter is one row of the admin DLQ table. The payload is only present on
-// the detail endpoint.
 export interface DeadLetter {
   id: string;
   service: string;
@@ -143,8 +130,6 @@ export const dlqApi = {
     return api.get<DeadLetter>(`/api/admin/dead-letters/${id}`);
   },
 
-  // Publishes the stored payload back to its origin topic. The backend refuses
-  // a row that is not pending.
   replay(id: string) {
     return api.post<DeadLetter>(`/api/admin/dead-letters/${id}/replay`);
   },

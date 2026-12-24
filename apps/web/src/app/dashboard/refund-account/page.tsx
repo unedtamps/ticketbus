@@ -60,14 +60,14 @@ export default function RefundAccountPage() {
   if (!hydrated) return null;
 
   return (
-    <div className="max-w-5xl mx-auto flex flex-col lg:flex-row gap-8 items-start">
+    <div className="flex gap-8 items-start">
       <DashboardSidebar />
 
-      <div className="flex-1 w-full">
-        <h1 className="font-[family-name:var(--font-display)] text-4xl text-[#16224A] mb-2">
+      <main className="flex-1 min-w-0">
+        <h1 className="font-[family-name:var(--font-display)] text-3xl text-[#16224A] mb-1">
           Rekening Refund
         </h1>
-        <p className="text-[15px] text-[#6E7B96] mb-6">
+        <p className="text-sm text-[#6E7B96] mb-6">
           Jika event yang kamu beli dibatalkan, refund dikirim ke rekening di
           bawah ini — cukup daftar sekali.
         </p>
@@ -85,7 +85,7 @@ export default function RefundAccountPage() {
             onSave={(values) => saveMutation.mutate(values)}
           />
         )}
-      </div>
+      </main>
     </div>
   );
 }

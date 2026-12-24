@@ -12,12 +12,37 @@ export interface AuthResponse {
   refresh_token?: string;
 }
 
+// The lifecycle of an event's payout. The review states sit between a request
+// and a gateway attempt: under_review waits for an admin verdict, needs_proof
+// waits on the organizer, and rejected is a fraud outcome that refunds buyers.
+export type PayoutStatus =
+  | "none"
+  | "needs_proof"
+  | "under_review"
+  | "pending"
+  | "paid_out"
+  | "failed"
+  | "rejected";
+
+// Canonical event categories shared with the API. Optional on reads for
+// compatibility with responses that predate the field.
+export type EventCategory =
+  | "music"
+  | "conference"
+  | "workshop"
+  | "sports"
+  | "festival"
+  | "theater"
+  | "community"
+  | "other";
+
 export interface EventItem {
   id: string;
   reservations_open?: boolean;
   organizer_id: string;
   title: string;
   description: string;
+  category?: EventCategory | string;
   image_url?: string;
   venue_name: string;
   venue_address: string;
@@ -28,12 +53,15 @@ export interface EventItem {
   created_at: string;
   updated_at: string;
   // Organizer-scoped views (GET /api/events/mine) only.
-  payout_status?: "none" | "pending" | "paid_out" | "failed";
+  payout_status?: PayoutStatus;
   payout_amount_rupiah?: number;
   payout_requested_at?: string;
   payout_completed_at?: string;
   // Confirmed booking revenue. Still collectable = this minus payout_amount_rupiah.
   confirmed_revenue_rupiah?: number;
+  // Organizer-scoped list views (GET /api/events/mine) only.
+  complaints_count?: number;
+  open_complaints_count?: number;
 }
 
 export interface PayoutAccount {
@@ -47,7 +75,7 @@ export interface PayoutAccount {
 export interface EventPayoutAttempt {
   event_id: string;
   attempt: number;
-  status: "pending" | "paid_out" | "failed";
+  status: PayoutStatus;
   amount_rupiah: number;
   bank_code?: string;
   bank_account_number?: string;
@@ -60,15 +88,83 @@ export interface EventPayoutAttempt {
 
 export interface EventPayout {
   event_id: string;
-  status: "none" | "pending" | "paid_out" | "failed";
+  status: PayoutStatus;
   // amount_rupiah is the cumulative amount paid out across all attempts.
   amount_rupiah: number;
+  // What the next attempt would actually send. Non-zero while a payout is still
+  // waiting to be processed, so the UI can show the real sum before money moves.
+  collectable_rupiah?: number;
   attempts: number;
   attempts_list?: EventPayoutAttempt[];
   provider_ref?: string;
   failure_reason?: string;
   requested_at?: string;
   completed_at?: string;
+  // Review context: why the payout was flagged, the admin's latest note, and
+  // every complaint filed by buyers of this event.
+  review_reasons?: string[];
+  review_note?: string;
+  open_complaints_count?: number;
+  complaints?: EventComplaint[];
+  evidence_submissions?: PayoutEvidenceSubmission[];
+  // The post-event complaint hold window. payout_eligible is false while the
+  // window is still open or a review is unresolved.
+  hold_window_ends_at?: string;
+  payout_eligible?: boolean;
+}
+
+// What POST /api/events/{id}/payout returns: the attempt it created plus the
+// review state the request landed in.
+export interface PayoutRequestResponse {
+  attempt_id: string;
+  event_id: string;
+  attempt: number;
+  status: "pending" | "needs_proof";
+  review_reasons?: string[];
+  requested_at: string;
+}
+
+export type ComplaintReason =
+  | "event_not_held"
+  | "cancelled_without_refund"
+  | "misrepresentation"
+  | "other";
+
+export type ComplaintStatus = "open" | "dismissed" | "upheld";
+
+// A buyer's complaint about an event. Open complaints hold the organizer's
+// payout until an admin resolves them.
+export interface EventComplaint {
+  id: string;
+  event_id: string;
+  booking_id: string;
+  user_id: string;
+  reason: ComplaintReason;
+  description: string;
+  status: ComplaintStatus;
+  resolved_at?: string;
+  created_at: string;
+}
+
+// One round of proof an organizer submitted for a flagged payout.
+export interface PayoutEvidenceSubmission {
+  id: string;
+  attempt_id: string;
+  event_id: string;
+  round: number;
+  clarification: string;
+  image_urls: string[];
+  admin_note?: string;
+  submitted_at: string;
+}
+
+// GET /api/events/{id}/complaints/mine: the caller's own complaint (if any)
+// and whether the complaint window is open to them right now.
+export interface MyComplaintResponse {
+  complaint: EventComplaint | null;
+  can_complain: boolean;
+  window_opens_at: string;
+  window_closes_at: string;
 }
 
 export interface TicketType {

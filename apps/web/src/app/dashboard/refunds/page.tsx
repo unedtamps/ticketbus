@@ -53,14 +53,14 @@ export default function AdminRefundsPage() {
   const failedCount = refunds.filter((r) => r.status === "failed").length;
 
   return (
-    <div className="max-w-5xl mx-auto flex flex-col lg:flex-row gap-8 items-start">
+    <div className="flex gap-8 items-start">
       <DashboardSidebar />
 
-      <div className="flex-1 w-full min-w-0">
-        <h1 className="font-[family-name:var(--font-display)] text-4xl text-[#16224A] mb-2">
+      <main className="flex-1 min-w-0">
+        <h1 className="font-[family-name:var(--font-display)] text-3xl text-[#16224A] mb-1">
           Refunds
         </h1>
-        <p className="text-[15px] text-[#6E7B96] mb-6">
+        <p className="text-sm text-[#6E7B96] mb-6">
           Refund pelanggan. Status ditentukan oleh gateway — admin hanya bisa
           mengirim ulang yang gagal.
         </p>
@@ -181,7 +181,7 @@ export default function AdminRefundsPage() {
           Rekening tujuan diatur pelanggan sendiri di akun mereka. Refund tanpa
           rekening tetap menunggu dan tidak bisa dikirim ulang.
         </p>
-      </div>
+      </main>
     </div>
   );
 }

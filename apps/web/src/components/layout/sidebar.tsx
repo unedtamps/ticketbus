@@ -34,17 +34,18 @@ export function DashboardSidebar() {
   let items: Item[] = [];
   if (isAdmin) {
     items = [
-      { id: "dash-admin", label: "Events", icon: Shield, href: "/dashboard" },
+      { id: "dash-admin-overview", label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
+      { id: "dash-admin-events", label: "Events", icon: Shield, href: "/dashboard/events" },
       { id: "dash-admin-refunds", label: "Refunds", icon: History, href: "/dashboard/refunds" },
       { id: "dash-admin-payouts", label: "Payouts", icon: Wallet, href: "/dashboard/payouts" },
       { id: "dash-admin-dlq", label: "Dead letters", icon: Inbox, href: "/dashboard/dead-letters" },
     ];
   } else if (isEO) {
     items = [
-      { id: "dash-eo-top", label: "Dashboard", icon: LayoutDashboard },
-      { id: "dash-my-events", label: "My Events", icon: Calendar },
-      { id: "dash-payout-summary", label: "Payouts", icon: Wallet },
-      { id: "dash-create", label: "Create Event", icon: CalendarPlus, href: "/events" },
+      { id: "dash-eo-top", label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
+      { id: "dash-my-events", label: "My Events", icon: Calendar, href: "/dashboard/events" },
+      { id: "dash-payout-summary", label: "Payouts", icon: Wallet, href: "/dashboard/payouts" },
+      { id: "dash-create", label: "Create Event", icon: CalendarPlus, href: "/dashboard/create" },
     ];
   } else if (isCustomer) {
     items = [

@@ -1,36 +1,36 @@
 import { api } from "./api-client";
-import type { EventItem, RefundStatus } from "@/types";
-
-export interface PendingEvent extends EventItem {
-  organizer_id: string;
-}
-
-export interface PendingListResponse {
-  events: PendingEvent[];
-  total: number;
-}
+import type { EventItem, EventPayout, PayoutStatus, RefundStatus } from "@/types";
 
 export const adminApi = {
-  listPending(limit = 20, offset = 0) {
-    return api.get<PendingListResponse>(`/api/events/pending?limit=${limit}&offset=${offset}`);
-  },
-
   listAll(status = "", limit = 20, offset = 0) {
     const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (status) qs.set("status", status);
     return api.get<{ events: EventItem[]; total: number }>(`/api/admin/events?${qs.toString()}`);
   },
 
-  approveEvent(id: string) {
-    return api.post<void>(`/api/events/${id}/approve`);
+  // Admin payout queue. status filters to one PayoutStatus; empty is all.
+  listPayouts(status = "", limit = 50) {
+    return api.get<AdminPayout[]>("/api/admin/payouts", {
+      status,
+      limit,
+    });
   },
 
-  rejectEvent(id: string, reason: string) {
-    return api.post<void>(`/api/events/${id}/reject`, { reason });
+  // Full review detail for one event: complaints, evidence rounds and notes.
+  getPayoutDetail(eventID: string) {
+    return api.get<EventPayout>(`/api/admin/events/${eventID}/payout`);
   },
 
-  listPayouts(limit = 50) {
-    return api.get<AdminPayout[]>(`/api/admin/payouts?limit=${limit}`);
+  approvePayout(eventID: string) {
+    return api.post<{ status: string }>(`/api/admin/events/${eventID}/payout/approve`);
+  },
+
+  requestPayoutProof(eventID: string, note: string) {
+    return api.post<{ status: string }>(`/api/admin/events/${eventID}/payout/request-proof`, { note });
+  },
+
+  rejectPayout(eventID: string, reason: string) {
+    return api.post<{ status: string }>(`/api/admin/events/${eventID}/payout/reject`, { reason });
   },
 
   // Creates the next payout attempt for an event, reusing the organizer's
@@ -41,7 +41,7 @@ export const adminApi = {
 };
 
 // AdminPayout is one row of the admin payout queue: the newest attempt of an
-// event.
+// event, with the review context the queue surfaces inline.
 export interface AdminPayout {
   event_id: string;
   event_title: string;
@@ -50,7 +50,7 @@ export interface AdminPayout {
   bank_code: string;
   bank_account_number: string;
   bank_account_holder_name: string;
-  status: "none" | "pending" | "failed" | "paid_out";
+  status: PayoutStatus;
   amount_rupiah: number;
   // What a retry would actually send. Zero means there is nothing left to pay,
   // so Retry is disabled (the backend rejects it too).
@@ -59,6 +59,10 @@ export interface AdminPayout {
   failure_reason?: string;
   requested_at: string;
   completed_at?: string;
+  review_reasons?: string[];
+  review_note?: string;
+  open_complaints_count?: number;
+  evidence_count?: number;
 }
 
 export interface AdminRefund {

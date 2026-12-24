@@ -2,20 +2,13 @@
 
 package e2e
 
-// helpers.go — gateway HTTP helpers, identity, event fixtures, and the payment
-// automation (reserve → create session → fake gateway webhook).
-//
-// Every request carries a real JWT. Traefik's forward-auth middleware calls the
-// auth service's /api/auth/verify and copies X-Authenticated-User-{ID,Role,Email}
-// onto the upstream request, which is what ticketing and payment read. So these
-// helpers only ever send "Authorization: Bearer <token>" and never the
-// X-Authenticated-* headers themselves.
-
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -35,22 +28,18 @@ const (
 	// route is public at the gateway, so the shared secret is the only check.
 	callbackToken = "e2e-callback-token"
 
-	// txnTimeout bounds the transaction state transition, which is a direct
-	// database write inside the webhook handler.
 	txnTimeout = 30 * time.Second
 
-	// settleTimeout bounds the full asynchronous leg: payment writes an outbox
-	// row, an outbox worker publishes to Kafka, and the ticketing consumer
-	// applies it. Every hop is a separate process in the e2e stack.
 	settleTimeout = 60 * time.Second
 
-	// pollInterval is how often asynchronous assertions re-check. The e2e stack
-	// hops through Kafka and three containers, so polling is cheap relative to
-	// the latency being waited on.
 	pollInterval = 500 * time.Millisecond
+
+	// payoutHoldGrace pads PAYOUT_HOLD_WINDOW_SEC ("3" in
+	// docker-compose.e2e.yml). Tests wait until now is past end_at + this, so a
+	// payout request can never race the hold window on a slow clock.
+	payoutHoldGrace = 4 * time.Second
 )
 
-// doJSON sends a JSON request through the gateway and returns status and body.
 func (env *TestEnv) doJSON(method, path string, body interface{}, headers map[string]string) (int, []byte, error) {
 	var r io.Reader
 	if body != nil {
@@ -77,12 +66,10 @@ func (env *TestEnv) doJSON(method, path string, body interface{}, headers map[st
 	return resp.StatusCode, out, err
 }
 
-// bearer builds the auth header for an account.
 func bearer(a account) map[string]string {
 	return map[string]string{"Authorization": "Bearer " + a.token}
 }
 
-// decodeData unwraps the standard {"data":…} / {"error":…} envelope.
 func decodeData(body []byte, target interface{}) error {
 	var envelope struct {
 		Data  json.RawMessage `json:"data"`
@@ -97,7 +84,6 @@ func decodeData(body []byte, target interface{}) error {
 	return json.Unmarshal(envelope.Data, target)
 }
 
-// pollFor calls fn until it returns true or the timeout expires.
 func pollFor(t *testing.T, timeout, interval time.Duration, fn func() bool, msg string) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -110,7 +96,6 @@ func pollFor(t *testing.T, timeout, interval time.Duration, fn func() bool, msg 
 	t.Fatalf("%s: timed out after %v", msg, timeout)
 }
 
-// account is a real user with a real signed token.
 type account struct {
 	id    string
 	email string
@@ -118,7 +103,6 @@ type account struct {
 	token string
 }
 
-// register creates a customer through the public auth API.
 func (env *TestEnv) registerCustomer(t *testing.T) account {
 	t.Helper()
 	email := uniqueEmail("cust")
@@ -130,7 +114,6 @@ func (env *TestEnv) registerCustomer(t *testing.T) account {
 	return env.login(t, email)
 }
 
-// registerEO creates an event organizer through the public auth API.
 func (env *TestEnv) registerEO(t *testing.T) account {
 	t.Helper()
 	email := uniqueEmail("eo")
@@ -144,7 +127,6 @@ func (env *TestEnv) registerEO(t *testing.T) account {
 	return env.login(t, email)
 }
 
-// loginAdmin logs in the admin seeded by ADMIN_SEEDS at service start.
 func (env *TestEnv) loginAdmin(t *testing.T) account {
 	t.Helper()
 	return env.login(t, adminEmail)
@@ -155,7 +137,6 @@ func (env *TestEnv) login(t *testing.T, email string) account {
 	status, body, err := env.doJSON(http.MethodPost, "/api/auth/login", map[string]string{
 		"email": email, "password": testPassword,
 	}, nil)
-	// The admin seed uses its own password.
 	if status == http.StatusUnauthorized {
 		status, body, err = env.doJSON(http.MethodPost, "/api/auth/login", map[string]string{
 			"email": email, "password": adminPassword,
@@ -171,8 +152,6 @@ func (env *TestEnv) login(t *testing.T, email string) account {
 	require.NoError(t, decodeData(body, &out), "login %s: %s", email, body)
 	require.NotEmpty(t, out.AccessToken)
 
-	// Read the identity back from /api/auth/me so tests assert against what the
-	// services actually see.
 	me := env.me(t, out.AccessToken)
 	return account{id: me.id, email: me.email, role: me.role, token: out.AccessToken}
 }
@@ -216,7 +195,6 @@ type eventDetail struct {
 	TicketTypes []ticketType `json:"ticket_types"`
 }
 
-// createEvent creates a pending event as the given organizer.
 func (env *TestEnv) createEvent(t *testing.T, eo account, capacity int) eventDetail {
 	t.Helper()
 	// Reservations require a started event, so the window opens an hour ago.
@@ -224,9 +202,6 @@ func (env *TestEnv) createEvent(t *testing.T, eo account, capacity int) eventDet
 		time.Now().Add(-time.Hour), time.Now().Add(30*24*time.Hour))
 }
 
-// createEventAt creates a pending event with explicit start/end times. Payout
-// tests create an event whose end_at is already in the past; reserve only
-// checks that the event is published.
 func (env *TestEnv) createEventAt(t *testing.T, eo account, capacity int, startAt, endAt time.Time) eventDetail {
 	t.Helper()
 	status, body, err := env.doJSON(http.MethodPost, "/api/events", map[string]interface{}{
@@ -250,7 +225,7 @@ func (env *TestEnv) createEventAt(t *testing.T, eo account, capacity int, startA
 		Status string `json:"status"`
 	}
 	require.NoError(t, decodeData(body, &ev), "create event: %s", body)
-	require.Equal(t, "pending", ev.Status)
+	require.Equal(t, "published", ev.Status, "events publish on create: %s", body)
 
 	return eventDetail{Event: struct {
 		ID     string `json:"id"`
@@ -259,16 +234,6 @@ func (env *TestEnv) createEventAt(t *testing.T, eo account, capacity int, startA
 	}{ID: ev.ID, Status: ev.Status}}
 }
 
-// approveEvent approves an event as the admin, exercising role propagation
-// through forward-auth.
-func (env *TestEnv) approveEvent(t *testing.T, eventID string, admin account) {
-	t.Helper()
-	status, body, err := env.doJSON(http.MethodPost, "/api/events/"+eventID+"/approve", nil, bearer(admin))
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, status, "approve: %s", body)
-}
-
-// fetchEvent reads an event with its ticket types and live availability.
 func (env *TestEnv) fetchEvent(t *testing.T, eventID string) eventDetail {
 	t.Helper()
 	status, body, err := env.doJSON(http.MethodGet, "/api/events/"+eventID, nil, nil)
@@ -280,24 +245,20 @@ func (env *TestEnv) fetchEvent(t *testing.T, eventID string) eventDetail {
 	return detail
 }
 
-// approvedEvent creates and approves an event, then waits until its seats are
-// initialised. Returns the event id and its ticket types.
-func (env *TestEnv) approvedEvent(t *testing.T, admin account) (string, []ticketType) {
+func (env *TestEnv) publishedEvent(t *testing.T) (string, []ticketType) {
 	t.Helper()
 	ev := env.createEvent(t, env.registerEO(t), 100)
-	env.approveEvent(t, ev.Event.ID, admin)
 
 	var detail eventDetail
 	pollFor(t, 30*time.Second, 500*time.Millisecond, func() bool {
 		detail = env.fetchEvent(t, ev.Event.ID)
 		return len(detail.TicketTypes) > 0 && detail.TicketTypes[0].Available > 0
-	}, "seat init after approval")
+	}, "seat init on create")
 
 	require.NotEmpty(t, detail.TicketTypes)
 	return ev.Event.ID, detail.TicketTypes
 }
 
-// availableSeats reads the live available count for one ticket type.
 func (env *TestEnv) availableSeats(t *testing.T, eventID, ttID string) int {
 	t.Helper()
 	for _, tt := range env.fetchEvent(t, eventID).TicketTypes {
@@ -318,7 +279,6 @@ type booking struct {
 	} `json:"items"`
 }
 
-// reserve creates a pending reservation and returns the booking id.
 func (env *TestEnv) reserve(t *testing.T, cust account, eventID, ttID string, qty, unitPrice int) string {
 	t.Helper()
 	headers := bearer(cust)
@@ -342,7 +302,6 @@ func (env *TestEnv) reserve(t *testing.T, cust account, eventID, ttID string, qt
 	return out.BookingID
 }
 
-// getBooking reads a booking the caller owns.
 func (env *TestEnv) getBooking(t *testing.T, cust account, bookingID string) booking {
 	t.Helper()
 	status, body, err := env.doJSON(http.MethodGet, "/api/bookings/"+bookingID, nil, bearer(cust))
@@ -354,9 +313,6 @@ func (env *TestEnv) getBooking(t *testing.T, cust account, bookingID string) boo
 	return b
 }
 
-// waitBookingStatus polls until the booking reaches the wanted status. The
-// gateway is asynchronous here: payment writes the outbox row, an outbox worker
-// publishes it to Kafka, and the ticketing consumer applies it.
 func (env *TestEnv) waitBookingStatus(t *testing.T, cust account, bookingID, want string, timeout time.Duration) booking {
 	t.Helper()
 	var last string
@@ -368,21 +324,6 @@ func (env *TestEnv) waitBookingStatus(t *testing.T, cust account, bookingID, wan
 	return env.getBooking(t, cust, bookingID)
 }
 
-// This is the whole point of the e2e suite: drive a payment to completion with
-// no browser and no database access, then assert the webhook moved the
-// transaction and the booking.
-//
-// The customer-facing initiate call goes through the gateway, so it also proves
-// the payments router and forward-auth work for that path.
-//
-// payBooking returns the gateway's payment_session_id. The fake gateway keys
-// sessions by reference_id, so it derives "ps-fake-" + booking id — but the id is
-// parsed from the response, so the helpers do not depend on that shape.
-//
-// The payment transaction is created asynchronously: reserve writes an
-// outbox row, ticketing's REST dispatcher posts it to the payment service in
-// the background. A call that races that dispatch gets 404 "transaction not
-// found"; retry until it lands (typically well under a second).
 func (env *TestEnv) payBooking(t *testing.T, cust account, bookingID string) string {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -420,7 +361,6 @@ func (env *TestEnv) payBooking(t *testing.T, cust account, bookingID string) str
 	return out.PaymentSessionID
 }
 
-// paymentStatus reads the transaction state for a booking through the gateway.
 func (env *TestEnv) paymentStatus(t *testing.T, cust account, bookingID string) string {
 	t.Helper()
 	status, body, err := env.doJSON(
@@ -435,10 +375,6 @@ func (env *TestEnv) paymentStatus(t *testing.T, cust account, bookingID string) 
 	return out.Status
 }
 
-// waitPaymentStatus polls until the transaction reaches the wanted status.
-// The transaction is created asynchronously (outbox → REST dispatcher), so a
-// GET can 404 for a short window after reserve; that is treated as "not yet"
-// rather than a failure.
 func (env *TestEnv) waitPaymentStatus(t *testing.T, cust account, bookingID, want string, timeout time.Duration) {
 	t.Helper()
 	var last string
@@ -460,10 +396,6 @@ func (env *TestEnv) waitPaymentStatus(t *testing.T, cust account, bookingID, wan
 	}, "transaction "+bookingID+" to become "+want+" (last saw "+last+")")
 }
 
-// deliverWebhook plays the gateway: POST a session webhook to the public webhook
-// route. The handler matches on data.reference_id (the booking id); the session
-// id is only checked when present, and a mismatch is acknowledged with 200 and
-// no state change — so it is sent here to match what the service stored.
 func (env *TestEnv) deliverWebhook(t *testing.T, event, bookingID, sessionID string) int {
 	t.Helper()
 	status, body, err := env.doJSON(http.MethodPost, "/api/payments/webhook", map[string]interface{}{
@@ -486,9 +418,6 @@ func webhookStatus(event string) string {
 	return "EXPIRED"
 }
 
-// settle pays for a booking: creates the gateway session, then completes it in
-// the fake gateway so it delivers the real payment_session.completed webhook
-// through Traefik. Returns the session id for assertions.
 func (env *TestEnv) settle(t *testing.T, cust account, bookingID string) string {
 	t.Helper()
 	sessionID := env.payBooking(t, cust, bookingID)
@@ -496,9 +425,6 @@ func (env *TestEnv) settle(t *testing.T, cust account, bookingID string) string 
 	return sessionID
 }
 
-// settleBooking is settle plus the wait for the Kafka round trip to settle the
-// transaction and confirm the booking. This is the assertion chain the whole
-// suite exists to verify.
 func (env *TestEnv) settleBooking(t *testing.T, cust account, bookingID string) {
 	t.Helper()
 	env.settle(t, cust, bookingID)
@@ -506,25 +432,69 @@ func (env *TestEnv) settleBooking(t *testing.T, cust account, bookingID string) 
 	env.waitPaymentStatus(t, cust, bookingID, "completed", 30*time.Second)
 	env.waitBookingStatus(t, cust, bookingID, "confirmed", 60*time.Second)
 
-	// A duplicate delivery must not double-settle. Completing an already
-	// completed session makes fake-xendit send the webhook again, the way
-	// Xendit retries a delivery it has not seen acknowledged.
 	env.completeSessionViaGateway(t, bookingID)
 	require.Equal(t, "completed", env.paymentStatus(t, cust, bookingID),
 		"duplicate webhook must not change the transaction")
 }
 
 type payoutState struct {
-	EventID       string `json:"event_id"`
-	Status        string `json:"status"`
-	AmountRupiah  int64  `json:"amount_rupiah"`
-	Attempts      int    `json:"attempts"`
-	ProviderRef   string `json:"provider_ref"`
-	FailureReason string `json:"failure_reason"`
-	CompletedAt   string `json:"completed_at"`
+	EventID             string           `json:"event_id"`
+	Status              string           `json:"status"`
+	AmountRupiah        int64            `json:"amount_rupiah"`
+	Attempts            int              `json:"attempts"`
+	AttemptList         []payoutAttempt  `json:"attempts_list"`
+	ProviderRef         string           `json:"provider_ref"`
+	FailureReason       string           `json:"failure_reason"`
+	CompletedAt         string           `json:"completed_at"`
+	ReviewReasons       []string         `json:"review_reasons"`
+	ReviewNote          string           `json:"review_note"`
+	OpenComplaintsCount int              `json:"open_complaints_count"`
+	EvidenceSubmissions []payoutEvidence `json:"evidence_submissions"`
+	PayoutEligible      bool             `json:"payout_eligible"`
 }
 
-// setPayoutAccount saves the organizer's bank destination.
+type payoutAttempt struct {
+	Attempt       int      `json:"attempt"`
+	Status        string   `json:"status"`
+	AmountRupiah  int64    `json:"amount_rupiah"`
+	ProviderRef   string   `json:"provider_ref"`
+	FailureReason string   `json:"failure_reason"`
+	ReviewReasons []string `json:"review_reasons"`
+	ReviewNote    string   `json:"review_note"`
+	RequestedAt   string   `json:"requested_at"`
+}
+
+type payoutEvidence struct {
+	ID            string   `json:"id"`
+	AttemptID     string   `json:"attempt_id"`
+	EventID       string   `json:"event_id"`
+	Round         int      `json:"round"`
+	Clarification string   `json:"clarification"`
+	ImageURLs     []string `json:"image_urls"`
+	AdminNote     string   `json:"admin_note"`
+	SubmittedAt   string   `json:"submitted_at"`
+}
+
+type payoutRequestState struct {
+	AttemptID     string   `json:"attempt_id"`
+	EventID       string   `json:"event_id"`
+	Attempt       int      `json:"attempt"`
+	Status        string   `json:"status"`
+	ReviewReasons []string `json:"review_reasons"`
+	RequestedAt   string   `json:"requested_at"`
+}
+
+type complaintState struct {
+	ID          string `json:"id"`
+	EventID     string `json:"event_id"`
+	BookingID   string `json:"booking_id"`
+	UserID      string `json:"user_id"`
+	Reason      string `json:"reason"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	CreatedAt   string `json:"created_at"`
+}
+
 func (env *TestEnv) setPayoutAccount(t *testing.T, eo account, bankCode, number, holder string) {
 	t.Helper()
 	status, body, err := env.doJSON(http.MethodPut, "/api/payout-account", map[string]interface{}{
@@ -536,7 +506,6 @@ func (env *TestEnv) setPayoutAccount(t *testing.T, eo account, bankCode, number,
 	require.Equal(t, http.StatusOK, status, "set payout account: %s", body)
 }
 
-// requestPayout asks ticketing to pay out an event; 202 on success.
 func (env *TestEnv) requestPayout(t *testing.T, eo account, eventID string) (int, []byte) {
 	t.Helper()
 	status, body, err := env.doJSON(
@@ -545,7 +514,148 @@ func (env *TestEnv) requestPayout(t *testing.T, eo account, eventID string) (int
 	return status, body
 }
 
-// payoutStatus reads the payout state for an event.
+func (env *TestEnv) requestPayoutState(t *testing.T, eo account, eventID string) payoutRequestState {
+	t.Helper()
+	status, body := env.requestPayout(t, eo, eventID)
+	require.Equal(t, http.StatusAccepted, status, "request payout: %s", body)
+
+	var out payoutRequestState
+	require.NoError(t, decodeData(body, &out), "request payout: %s", body)
+	require.NotEmpty(t, out.AttemptID, "request payout: %s", body)
+	return out
+}
+
+func (env *TestEnv) fileComplaint(t *testing.T, cust account, eventID, reason, description string) complaintState {
+	t.Helper()
+	status, body, err := env.doJSON(http.MethodPost, "/api/events/"+eventID+"/complaints", map[string]interface{}{
+		"reason": reason, "description": description,
+	}, bearer(cust))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, status, "file complaint: %s", body)
+
+	var out complaintState
+	require.NoError(t, decodeData(body, &out), "file complaint: %s", body)
+	require.Equal(t, reason, out.Reason, "file complaint: %s", body)
+	require.Equal(t, "open", out.Status, "a fresh complaint is open: %s", body)
+	return out
+}
+
+// minimalPNG is a real 1x1 transparent PNG. The service sniffs the uploaded
+// bytes and only accepts image/jpeg, image/png or image/webp, so the payload
+// has to be an actual image rather than a bare signature.
+var minimalPNG = func() []byte {
+	b, err := base64.StdEncoding.DecodeString(
+		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if err != nil {
+		panic(err)
+	}
+	return b
+}()
+
+func (env *TestEnv) doMultipart(
+	t *testing.T, path string, headers map[string]string,
+	fields map[string]string, fileField string, files [][]byte,
+) (int, []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		require.NoError(t, mw.WriteField(k, v))
+	}
+	for i, f := range files {
+		part, err := mw.CreateFormFile(fileField, fmt.Sprintf("proof-%d.png", i))
+		require.NoError(t, err)
+		_, err = part.Write(f)
+		require.NoError(t, err)
+	}
+	require.NoError(t, mw.Close())
+
+	req, err := http.NewRequest(http.MethodPost, env.url(path), &buf)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := env.client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, out
+}
+
+func (env *TestEnv) submitPayoutProof(
+	t *testing.T, eo account, eventID, clarification string, numImages int,
+) payoutEvidence {
+	t.Helper()
+	require.Greater(t, numImages, 0, "a proof submission needs at least one image")
+
+	files := make([][]byte, numImages)
+	for i := range files {
+		files[i] = minimalPNG
+	}
+	status, body := env.doMultipart(
+		t, "/api/events/"+eventID+"/payout/proof", bearer(eo),
+		map[string]string{"clarification": clarification}, "images", files)
+	require.Equal(t, http.StatusOK, status, "submit payout proof: %s", body)
+
+	var out payoutEvidence
+	require.NoError(t, decodeData(body, &out), "submit payout proof: %s", body)
+	require.Len(t, out.ImageURLs, numImages, "submit payout proof: %s", body)
+	return out
+}
+
+func (env *TestEnv) adminApprovePayout(t *testing.T, admin account, eventID string) string {
+	t.Helper()
+	status, body, err := env.doJSON(
+		http.MethodPost, "/api/admin/events/"+eventID+"/payout/approve", nil, bearer(admin))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, status, "admin approve payout: %s", body)
+	return decodePayoutDecision(t, body)
+}
+
+func (env *TestEnv) adminRequestMoreProof(t *testing.T, admin account, eventID, note string) string {
+	t.Helper()
+	status, body, err := env.doJSON(
+		http.MethodPost, "/api/admin/events/"+eventID+"/payout/request-proof",
+		map[string]string{"note": note}, bearer(admin))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, status, "admin request proof: %s", body)
+	return decodePayoutDecision(t, body)
+}
+
+func (env *TestEnv) adminRejectPayout(t *testing.T, admin account, eventID, reason string) string {
+	t.Helper()
+	status, body, err := env.doJSON(
+		http.MethodPost, "/api/admin/events/"+eventID+"/payout/reject",
+		map[string]string{"reason": reason}, bearer(admin))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, status, "admin reject payout: %s", body)
+	return decodePayoutDecision(t, body)
+}
+
+func (env *TestEnv) adminGetPayoutDetail(t *testing.T, admin account, eventID string) payoutState {
+	t.Helper()
+	status, body, err := env.doJSON(
+		http.MethodGet, "/api/admin/events/"+eventID+"/payout", nil, bearer(admin))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, status, "admin payout detail: %s", body)
+
+	var out payoutState
+	require.NoError(t, decodeData(body, &out), "admin payout detail: %s", body)
+	return out
+}
+
+func decodePayoutDecision(t *testing.T, body []byte) string {
+	t.Helper()
+	var out struct {
+		Status string `json:"status"`
+	}
+	require.NoError(t, decodeData(body, &out), "payout decision: %s", body)
+	require.NotEmpty(t, out.Status, "payout decision: %s", body)
+	return out.Status
+}
+
 func (env *TestEnv) payoutStatus(t *testing.T, eo account, eventID string) payoutState {
 	t.Helper()
 	status, body, err := env.doJSON(
@@ -558,9 +668,6 @@ func (env *TestEnv) payoutStatus(t *testing.T, eo account, eventID string) payou
 	return out
 }
 
-// waitPayoutStatus polls until the event payout reaches want. The async chain
-// crosses ticketing outbox → Kafka → payment consumer → payment outbox →
-// dispatcher → fake-xendit gateway → confirmation → Kafka → ticketing consumer.
 func (env *TestEnv) waitPayoutStatus(t *testing.T, eo account, eventID, want string, timeout time.Duration) payoutState {
 	t.Helper()
 	var last payoutState
@@ -571,9 +678,6 @@ func (env *TestEnv) waitPayoutStatus(t *testing.T, eo account, eventID, want str
 	return env.payoutStatus(t, eo, eventID)
 }
 
-// fakeXenditJSON posts JSON to the fake gateway's /__test control API. This is
-// the only out-of-band channel a test uses: money still reaches the payment
-// service the way the provider sends it, as a webhook through Traefik.
 func (env *TestEnv) fakeXenditJSON(method, path string, body interface{}) (int, []byte, error) {
 	var r io.Reader
 	if body != nil {
@@ -597,24 +701,16 @@ func (env *TestEnv) fakeXenditJSON(method, path string, body interface{}) (int, 
 	return resp.StatusCode, b, err
 }
 
-// completeSessionViaGateway marks the booking's session paid in the fake
-// gateway. The fake then POSTs payment_session.completed to Traefik, so the
-// payment service handles the provider's own webhook rather than a synthesized
-// one.
 func (env *TestEnv) completeSessionViaGateway(t *testing.T, bookingID string) {
 	t.Helper()
 	env.sessionOutcomeViaGateway(t, bookingID, "complete")
 }
 
-// expireSessionViaGateway expires the booking's session in the fake gateway and
-// delivers payment_session.expired through Traefik.
 func (env *TestEnv) expireSessionViaGateway(t *testing.T, bookingID string) {
 	t.Helper()
 	env.sessionOutcomeViaGateway(t, bookingID, "expire")
 }
 
-// sessionOutcomeViaGateway drives one /__test/sessions outcome. The fake
-// resolves sessions by payment_session_id or reference_id (the booking id).
 func (env *TestEnv) sessionOutcomeViaGateway(t *testing.T, bookingID, outcome string) {
 	t.Helper()
 	status, body, err := env.fakeXenditJSON(
@@ -624,12 +720,6 @@ func (env *TestEnv) sessionOutcomeViaGateway(t *testing.T, bookingID, outcome st
 		"fake-xendit %s session %s: %s", outcome, bookingID, body)
 }
 
-// confirmPayout plays the gateway settling (outcome "success") or rejecting
-// (outcome "failed") the event's latest payout attempt, retrying until
-// ticketing reflects the outcome. The fake gateway resolves the payout by
-// reference_id or description (the description carries the event id), so a 404
-// answers "not dispatched yet" and is simply retried. Confirmations are
-// idempotent, so the repeated posts mirror Xendit's own webhook retries.
 func (env *TestEnv) confirmPayout(t *testing.T, eo account, eventID, outcome, want string, timeout time.Duration) payoutState {
 	t.Helper()
 	var (
@@ -661,20 +751,16 @@ func (env *TestEnv) confirmPayout(t *testing.T, eo account, eventID, outcome, wa
 	return env.payoutStatus(t, eo, eventID)
 }
 
-// endedEventWithSales creates an event that sold tickets through fake-xendit
-// and has just ended — the precondition for requesting a payout — and returns
-// the event id with the ticket type that was sold.
-func (env *TestEnv) endedEventWithSales(t *testing.T, admin, eo account, tickets int) (string, ticketType) {
+func (env *TestEnv) soldEvent(t *testing.T, eo account, tickets int) (string, ticketType, time.Time, account, string) {
 	t.Helper()
 	endAt := time.Now().Add(90 * time.Second)
 	ev := env.createEventAt(t, eo, 100, time.Now().Add(-time.Hour), endAt)
-	env.approveEvent(t, ev.Event.ID, admin)
 
 	var detail eventDetail
 	pollFor(t, 30*time.Second, 500*time.Millisecond, func() bool {
 		detail = env.fetchEvent(t, ev.Event.ID)
 		return len(detail.TicketTypes) > 0 && detail.TicketTypes[0].Available > 0
-	}, "seat init after approval")
+	}, "seat init on create")
 	require.NotEmpty(t, detail.TicketTypes)
 	tt := detail.TicketTypes[0]
 
@@ -682,15 +768,23 @@ func (env *TestEnv) endedEventWithSales(t *testing.T, admin, eo account, tickets
 	bookingID := env.reserve(t, cust, ev.Event.ID, tt.ID, tickets, tt.PriceRupiah)
 	env.settleBooking(t, cust, bookingID)
 
-	// The event must be over before its earnings can be paid out.
-	pollFor(t, 2*time.Minute, time.Second, func() bool {
-		return time.Now().After(endAt)
-	}, "event to end")
-
-	return ev.Event.ID, tt
+	return ev.Event.ID, tt, endAt, cust, bookingID
 }
 
-// cancelEvent cancels an event as its owning organizer.
+func (env *TestEnv) waitPastHoldWindow(t *testing.T, endAt time.Time) {
+	t.Helper()
+	pollFor(t, 3*time.Minute, time.Second, func() bool {
+		return time.Now().After(endAt.Add(payoutHoldGrace))
+	}, "event to end and its payout hold window to close")
+}
+
+func (env *TestEnv) endedEventWithSales(t *testing.T, eo account, tickets int) (string, ticketType) {
+	t.Helper()
+	eventID, tt, endAt, _, _ := env.soldEvent(t, eo, tickets)
+	env.waitPastHoldWindow(t, endAt)
+	return eventID, tt
+}
+
 func (env *TestEnv) cancelEvent(t *testing.T, eo account, eventID string) {
 	t.Helper()
 	status, body, err := env.doJSON(http.MethodPost, "/api/events/"+eventID+"/cancel", nil, bearer(eo))
@@ -698,8 +792,6 @@ func (env *TestEnv) cancelEvent(t *testing.T, eo account, eventID string) {
 	require.Equal(t, http.StatusOK, status, "cancel event: %s", body)
 }
 
-// fixtureWebhook loads a real gateway payload captured from a sandbox and
-// substitutes the runtime booking and session ids.
 func fixtureWebhook(t *testing.T, name, bookingID, sessionID string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", name))
@@ -708,7 +800,6 @@ func fixtureWebhook(t *testing.T, name, bookingID, sessionID string) string {
 	return strings.ReplaceAll(body, "{{sessionID}}", sessionID)
 }
 
-// postRawWebhook delivers a verbatim payload to the webhook route.
 func (env *TestEnv) postRawWebhook(t *testing.T, payload string) int {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, env.url("/api/payments/webhook"), strings.NewReader(payload))

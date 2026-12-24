@@ -4,7 +4,7 @@ import { LocalTime } from "@/components/ui/local-time";
 import { initialsOf } from "@/lib/format";
 import type { EventListResponse, EventItem } from "@/types";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:28000";
 
 function EventCard({ event, index }: { event: EventItem; index: number }) {
   return (

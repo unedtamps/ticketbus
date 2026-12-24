@@ -2,8 +2,6 @@
 
 package integration
 
-// concurrency_test.go — TestConcurrency_*: parallel reservation invariants.
-
 import (
 	"net/http"
 	"sync"
@@ -12,11 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// TestConcurrency_DuplicateReservation verifies two simultaneous reserves of the
-// same seats converge to at most one success.
 func TestConcurrency_DuplicateReservation(t *testing.T) {
 	env := getTestEnv()
-	eventID, ttIDs, _ := setupApprovedEvent(t, env)
+	eventID, ttIDs, _ := setupPublishedEvent(t, env)
 	cust := newCustomer()
 	ttID := ttIDs[0]
 

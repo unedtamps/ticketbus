@@ -7,7 +7,6 @@ import {
   authAndJson,
   registerOrganizer,
   waitForOrganizer,
-  approveEvent,
   pollEventDetail,
   registerCustomer,
 } from "./helpers.js";
@@ -24,7 +23,7 @@ export const options = {
   },
 };
 
-const HOST = __ENV.TARGET_HOST || "http://localhost:8000";
+const HOST = __ENV.TARGET_HOST || "http://localhost:28000";
 
 export function setup() {
   const ts = Date.now();
@@ -59,16 +58,6 @@ export function setup() {
     if (res.status === 200 || res.status === 201) {
       eventIDs.push(JSON.parse(res.body).data.id);
     }
-  }
-
-  const admin = http.post(
-    `${HOST}/api/auth/login`,
-    JSON.stringify({ email: "admin@test.com", password: "admin123" }),
-    { headers: { "Content-Type": "application/json" } },
-  );
-  const adminToken = JSON.parse(admin.body).data.access_token;
-  for (const id of eventIDs) {
-    approveEvent(HOST, adminToken, id);
   }
 
   const pollCust = registerCustomer(HOST);

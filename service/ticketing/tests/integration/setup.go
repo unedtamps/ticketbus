@@ -1,22 +1,9 @@
 //go:build integration
 
-// Package integration is the ticketing service's integration suite. It boots
-// Postgres and Kafka via pkg/testinfra, wires the event and booking handlers
-// against them in-process, and exercises the public HTTP API.
-//
-// The suite imports nothing from the other services. Caller identity comes from
-// synthesized X-Authenticated-* headers, which WithUserContext trusts without
-// signature verification; the payment service is replaced by a fake
-// domain.PaymentClient driven by the outbox REST dispatcher; and upstream
-// payment events are published straight to Kafka, standing in for the payment
-// service.
-
 package integration
 
 import (
 	"context"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -28,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	sdomain "github.com/unedtamps/ticketbus/pkg/dto"
+	"github.com/unedtamps/ticketbus/pkg/fakes3"
 	sharedkafka "github.com/unedtamps/ticketbus/pkg/kafka"
 	"github.com/unedtamps/ticketbus/pkg/log"
 	"github.com/unedtamps/ticketbus/pkg/outbox"
@@ -48,8 +36,6 @@ var (
 	once    sync.Once
 )
 
-// TestEnv holds the container handles, the wired services, and the base URL the
-// tests drive.
 type TestEnv struct {
 	pool      *pgxpool.Pool
 	eventSvc  *eventpkg.EventService
@@ -91,18 +77,12 @@ func startContainers() *TestEnv {
 		sharedkafka.NewDLQPublisher(infra.Producer, "ticketing.dlq-test"),
 	)
 
-	// The payment service is not running: the reserve path writes a
-	// payment.initiate outbox row, and the REST dispatcher hands it to this
-	// fake instead of the real internal API. The calls are recorded so tests
-	// can assert the ticketing side handed off correctly.
 	fakePay := &fakePaymentClient{}
 
 	bookSvc := bookingpkg.NewBookingService(
 		bookingRepo, seatCounter, consumer, eventStatusRepo,
 		ticketingOutbox, logger, 3600,
 	)
-	// Event photos go to a fake S3 endpoint: pkg/s3 (minio-go, signing
-	// included) is exercised for real, but nothing leaves the process.
 	fakeS3 := newFakeS3()
 	s3Client, err := s3.New(s3.Config{
 		Endpoint:  fakeS3.endpoint,
@@ -116,7 +96,8 @@ func startContainers() *TestEnv {
 	if err != nil {
 		panic("fake s3 client: " + err.Error())
 	}
-	eventSvc := eventpkg.NewEventService(eventRepo, seatReader, seatCounter, ticketingOutbox, s3Client)
+	eventSvc := eventpkg.NewEventService(eventRepo, seatReader, seatCounter, ticketingOutbox, s3Client).
+		WithPayoutPolicy(2*time.Second, 100000)
 
 	router := chi.NewRouter()
 	ticketinghandler.NewEventHandler(eventSvc, s3Client).Routes(router)
@@ -125,8 +106,6 @@ func startContainers() *TestEnv {
 
 	ctxBg, cancelBg := context.WithCancel(context.Background())
 
-	// Kafka-bound outbox rows only; payment.initiate goes through the REST
-	// dispatcher, which is wired to the fake payment client here.
 	go outbox.NewWorker(infra.Pool, infra.Producer, logger, 1, 200,
 		[]string{"event.cancelled", "ticket.issued", "payout.requested", sdomain.TopicRefundRequested}).Run(ctxBg)
 	go payment.NewDispatcher(infra.Pool, fakePay, logger, 100).Run(ctxBg)
@@ -135,8 +114,6 @@ func startContainers() *TestEnv {
 	})
 	go func() { _ = bookSvc.StartConsumers(ctxBg) }()
 
-	// Allow the outbox worker and Kafka writer to warm up; the first produce
-	// to a topic can block for seconds on a fresh broker.
 	time.Sleep(8 * time.Second)
 
 	return &TestEnv{
@@ -153,48 +130,30 @@ func startContainers() *TestEnv {
 	}
 }
 
-// fakeS3Store stands in for any S3-compatible store: it accepts every PUT and
-// keeps the bytes in memory, so pkg/s3 (minio-go, SigV4 signing included) is
-// exercised for real without touching Cloudflare.
 type fakeS3Store struct {
 	url      string
 	endpoint string
 	srv      *httptest.Server
-	mu       sync.Mutex
-	objects  map[string][]byte
+	server   *fakes3.Server
 }
 
 func (f *fakeS3Store) get(key string) []byte {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.objects[key]
+	obj, ok := f.server.Get(key)
+	if !ok {
+		return nil
+	}
+	return obj.Body
 }
 
 func newFakeS3() *fakeS3Store {
-	store := &fakeS3Store{objects: map[string][]byte{}}
-	store.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// PutObject targets /{bucket}/{key}; any other call (e.g. bucket
-		// location) is answered with an empty success so the client proceeds.
-		if r.Method != http.MethodPut {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		key := strings.TrimPrefix(r.URL.Path, "/")
-		store.mu.Lock()
-		store.objects[key] = body
-		store.mu.Unlock()
-		w.Header().Set("ETag", `"fake"`)
-		w.WriteHeader(http.StatusOK)
-	}))
-	endpoint := strings.TrimPrefix(store.srv.URL, "http://")
-	store.url = store.srv.URL
-	store.endpoint = endpoint
-	return store
+	server := fakes3.NewServer()
+	srv := httptest.NewServer(server.Handler())
+	return &fakeS3Store{
+		url:      srv.URL,
+		endpoint: strings.TrimPrefix(srv.URL, "http://"),
+		srv:      srv,
+		server:   server,
+	}
 }
 
 func getTestEnv() *TestEnv {
@@ -205,5 +164,6 @@ func getTestEnv() *TestEnv {
 func (env *TestEnv) cleanup() {
 	env.cancel()
 	env.srv.Close()
+	env.fakeS3.srv.Close()
 	env.infra.Close(context.Background())
 }

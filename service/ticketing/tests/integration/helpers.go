@@ -2,10 +2,6 @@
 
 package integration
 
-// helpers.go — HTTP helpers, synthesized identities, the fake payment client,
-// event fixtures, and the Kafka producer that stands in for the payment
-// service's outbox.
-
 import (
 	"context"
 	"encoding/json"
@@ -50,7 +46,6 @@ func doJSON(
 	return resp, respBody, err
 }
 
-// pollFor calls fn every interval until it returns true or the timeout expires.
 func pollFor(t *testing.T, timeout, interval time.Duration, fn func() bool, msg string) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -63,11 +58,6 @@ func pollFor(t *testing.T, timeout, interval time.Duration, fn func() bool, msg 
 	t.Fatalf("%s timed out after %v", msg, timeout)
 }
 
-// actor is a synthetic caller. WithUserContext reads the X-Authenticated-*
-// headers the API gateway injects and never verifies a signature, so no auth
-// service call is needed to act as any role.
-//
-// The id is a bare UUID because organizer_id and bookings.user_id are UUID.
 type actor struct {
 	id      string
 	headers map[string]string
@@ -91,9 +81,6 @@ func newEO() actor { return newActor(dto.RoleEO) }
 
 func adminActor() actor { return newActor(dto.RoleAdmin) }
 
-// fakePaymentClient stands in for the payment service. The outbox REST
-// dispatcher calls it with each payment.initiate payload; the calls are
-// recorded so tests can assert the ticketing side handed off correctly.
 type fakePaymentClient struct {
 	mu    sync.Mutex
 	calls []string
@@ -122,9 +109,6 @@ func (f *fakePaymentClient) calledFor(bookingID string) bool {
 	return false
 }
 
-// outboxInitiateCount returns how many payment.initiate outbox rows exist for
-// the booking. Written in the same transaction as the reservation, so it is
-// visible immediately after reserve returns.
 func (env *TestEnv) outboxInitiateCount(t *testing.T, bookingID string) int {
 	t.Helper()
 	var n int
@@ -135,8 +119,14 @@ func (env *TestEnv) outboxInitiateCount(t *testing.T, bookingID string) int {
 	return n
 }
 
-// requirePaymentInitiated waits for the REST dispatcher to hand the booking to
-// (fake) payment. Delivery is asynchronous (outbox poll → REST call).
+func (env *TestEnv) outboxCount(t *testing.T, topic, key string) int {
+	t.Helper()
+	var n int
+	require.NoError(t, env.pool.QueryRow(context.Background(),
+		`SELECT COUNT(*) FROM outbox WHERE topic = $1 AND key = $2`, topic, key).Scan(&n))
+	return n
+}
+
 func (env *TestEnv) requirePaymentInitiated(t *testing.T, bookingID string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
@@ -159,6 +149,7 @@ type eventDetailResp struct {
 		ID       string `json:"id"`
 		Title    string `json:"title"`
 		ImageURL string `json:"image_url"`
+		Status   string `json:"status"`
 	} `json:"event"`
 	TicketTypes []struct {
 		ID          string `json:"id"`
@@ -194,25 +185,35 @@ func decodeDataPayload(respBody []byte, target interface{}) error {
 	return json.Unmarshal(envelope.Data, target)
 }
 
-// createEventRaw creates a pending event as the given organizer.
+func defaultTicketTypes() []map[string]interface{} {
+	return []map[string]interface{}{
+		{"name": "VIP", "price_rupiah": 10000, "quantity": 20, "max_per_order": 5},
+		{"name": "GA", "price_rupiah": 5000, "quantity": 80, "max_per_order": 10},
+	}
+}
+
 func createEventRaw(t *testing.T, env *TestEnv, organizer actor) eventResp {
 	t.Helper()
-	// Reservations require a started event, so the window opens an hour ago.
-	future := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	futureEnd := time.Now().Add(30*24*time.Hour + 3*time.Hour).Format(time.RFC3339)
+	start := time.Now().Add(-time.Hour)
+	end := time.Now().Add(30*24*time.Hour + 3*time.Hour)
+	return createEventRawWith(t, env, organizer, "Integration E2E Event", start, end, defaultTicketTypes())
+}
 
+func createEventRawWith(
+	t *testing.T, env *TestEnv, organizer actor,
+	title string, startAt, endAt time.Time,
+	ticketTypes []map[string]interface{},
+) eventResp {
+	t.Helper()
 	resp, body, err := doJSON(http.MethodPost, env.apiURL+"/api/events", map[string]interface{}{
-		"title":          "Integration E2E Event",
+		"title":          title,
 		"description":    "End-to-end test event",
 		"venue_name":     "Test Stadium",
 		"venue_address":  "123 Test St",
 		"venue_capacity": 100,
-		"start_at":       future,
-		"end_at":         futureEnd,
-		"ticket_types": []map[string]interface{}{
-			{"name": "VIP", "price_rupiah": 10000, "quantity": 20, "max_per_order": 5},
-			{"name": "GA", "price_rupiah": 5000, "quantity": 80, "max_per_order": 10},
-		},
+		"start_at":       startAt.Format(time.RFC3339),
+		"end_at":         endAt.Format(time.RFC3339),
+		"ticket_types":   ticketTypes,
 	}, organizer.headers)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusCreated, resp.StatusCode, "create event: %s", body)
@@ -222,38 +223,38 @@ func createEventRaw(t *testing.T, env *TestEnv, organizer actor) eventResp {
 	return ev
 }
 
-// setupApprovedEvent creates an event, approves it, and waits for its seats to
-// be initialised. Returns the event id, its ticket type ids, and the organizer
-// that owns it — cancellation can only be performed by that owner.
-func setupApprovedEvent(t *testing.T, env *TestEnv) (eventID string, ticketTypeIDs []string, organizer actor) {
+func (env *TestEnv) eventDetail(t *testing.T, eventID string) eventDetailResp {
 	t.Helper()
-
-	organizer = newEO()
-	ev := createEventRaw(t, env, organizer)
-	eventID = ev.ID
-
-	resp, body, err := doJSON(http.MethodPost, env.apiURL+"/api/events/"+eventID+"/approve", nil, adminActor().headers)
+	resp, body, err := doJSON(http.MethodGet, env.apiURL+"/api/events/"+eventID, nil, nil)
 	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, resp.StatusCode, "approve: %s", body)
-
-	cust := newCustomer()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "event detail: %s", body)
 	var detail eventDetailResp
-	pollFor(t, 15*time.Second, 500*time.Millisecond, func() bool {
-		_, b, _ := doJSON(http.MethodGet, env.apiURL+"/api/events/"+eventID, nil, cust.headers)
-		if decodeDataPayload(b, &detail) != nil {
-			return false
-		}
-		return len(detail.TicketTypes) > 0 && detail.TicketTypes[0].Available > 0
-	}, "seat init after approval")
+	require.NoError(t, decodeDataPayload(body, &detail), "decode event detail: %s", body)
+	return detail
+}
 
-	for _, tt := range detail.TicketTypes {
-		ticketTypeIDs = append(ticketTypeIDs, tt.ID)
-	}
+func setupPublishedEvent(t *testing.T, env *TestEnv) (eventID string, ticketTypeIDs []string, organizer actor) {
+	t.Helper()
+	organizer = newEO()
+	eventID, ticketTypeIDs = setupPublishedEventFor(t, env, organizer)
 	return eventID, ticketTypeIDs, organizer
 }
 
-// ticketPrice reads the authoritative price so reserve payloads never hardcode
-// a price that could drift from the created event.
+func setupPublishedEventFor(t *testing.T, env *TestEnv, organizer actor) (eventID string, ticketTypeIDs []string) {
+	t.Helper()
+
+	ev := createEventRaw(t, env, organizer)
+	require.Equal(t, "published", ev.Status, "an event is published on create")
+
+	detail := env.eventDetail(t, ev.ID)
+	require.NotEmpty(t, detail.TicketTypes, "event must expose its ticket types")
+	for _, tt := range detail.TicketTypes {
+		require.Greater(t, tt.Available, 0, "seats for %s must be initialized on create", tt.Name)
+		ticketTypeIDs = append(ticketTypeIDs, tt.ID)
+	}
+	return ev.ID, ticketTypeIDs
+}
+
 func (env *TestEnv) ticketPrice(t *testing.T, ttID string) int {
 	t.Helper()
 	var price int
@@ -262,14 +263,11 @@ func (env *TestEnv) ticketPrice(t *testing.T, ttID string) int {
 	return price
 }
 
-// reserve reserves qty tickets of ttID for the given customer and returns the
-// decoded response.
 func (env *TestEnv) reserve(t *testing.T, cust actor, eventID, ttID string, qty, unitPrice int) (*http.Response, []byte, reserveResp) {
 	t.Helper()
 	return env.reserveWithKey(t, cust, eventID, ttID, qty, unitPrice, uuid.NewString())
 }
 
-// reserveWithKey is reserve with an Idempotency-Key header.
 func (env *TestEnv) reserveWithKey(t *testing.T, cust actor, eventID, ttID string, qty, unitPrice int, key string) (*http.Response, []byte, reserveResp) {
 	t.Helper()
 	headers := map[string]string{"Idempotency-Key": key}
@@ -289,8 +287,19 @@ func (env *TestEnv) reserveWithKey(t *testing.T, cust actor, eventID, ttID strin
 	return resp, body, rr
 }
 
-// emitPaymentCompleted publishes payment.completed the way the payment service
-// does through its outbox.
+func (env *TestEnv) bookAndConfirm(t *testing.T, cust actor, eventID, ttID string, qty int) string {
+	t.Helper()
+	resp, body, rr := env.reserve(t, cust, eventID, ttID, qty, env.ticketPrice(t, ttID))
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "reserve: %s", body)
+	require.NotEmpty(t, rr.Data.BookingID, "reserve body: %s", body)
+
+	env.emitPaymentCompleted(t, uuid.NewString(), rr.Data.BookingID, eventID, cust.id)
+	pollFor(t, 30*time.Second, 200*time.Millisecond, func() bool {
+		return env.bookingStatus(t, rr.Data.BookingID) == "confirmed"
+	}, "booking confirmed")
+	return rr.Data.BookingID
+}
+
 func (env *TestEnv) emitPaymentCompleted(t *testing.T, txnID, bookingID, eventID, userID string) {
 	t.Helper()
 	require.NoError(t, env.infra.Producer.Produce(
@@ -307,8 +316,6 @@ func (env *TestEnv) emitPaymentCompleted(t *testing.T, txnID, bookingID, eventID
 	))
 }
 
-// emitPaymentExpired publishes payment.expired the way the payment service's
-// expiry sweeper does.
 func (env *TestEnv) emitPaymentExpired(t *testing.T, txnID, bookingID, eventID, userID string) {
 	t.Helper()
 	require.NoError(t, env.infra.Producer.Produce(
@@ -326,8 +333,6 @@ func (env *TestEnv) emitPaymentExpired(t *testing.T, txnID, bookingID, eventID, 
 	))
 }
 
-// emitEventCancelled publishes event.cancelled the way the ticketing outbox does
-// on cancellation.
 func (env *TestEnv) emitEventCancelled(t *testing.T, eventID string) {
 	t.Helper()
 	require.NoError(t, env.infra.Producer.Produce(
@@ -352,4 +357,36 @@ func (env *TestEnv) availableSeats(t *testing.T, ttID string) int {
 	require.NoError(t, env.pool.QueryRow(
 		context.Background(), `SELECT available_seat FROM ticket_types WHERE id = $1`, ttID).Scan(&n))
 	return n
+}
+
+func (env *TestEnv) endEvent(t *testing.T, eventID string) {
+	t.Helper()
+	env.endEventAgo(t, eventID, time.Hour)
+}
+
+func (env *TestEnv) endEventAgo(t *testing.T, eventID string, ago time.Duration) {
+	t.Helper()
+	_, err := env.pool.Exec(context.Background(),
+		`UPDATE events SET end_at = NOW() - make_interval(secs => $2) WHERE id = $1`,
+		eventID, ago.Seconds())
+	require.NoError(t, err)
+}
+
+func (env *TestEnv) emitPayoutCompleted(
+	t *testing.T, eventID string, attempt int, status string, amount int64, providerRef string,
+) {
+	t.Helper()
+	require.NoError(t, env.infra.Producer.Produce(
+		context.Background(),
+		dto.TopicPayoutCompleted,
+		eventID,
+		dto.PayoutCompleted{
+			EventID:      eventID,
+			Attempt:      attempt,
+			Status:       status,
+			AmountRupiah: amount,
+			ProviderRef:  providerRef,
+			At:           time.Now(),
+		},
+	))
 }

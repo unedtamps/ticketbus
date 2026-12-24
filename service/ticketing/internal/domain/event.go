@@ -1,17 +1,42 @@
 package domain
 
 import (
+	"strings"
 	"time"
 
 	"github.com/unedtamps/ticketbus/pkg/dto"
 )
 
-// Event is the aggregate root for events.
+const DefaultEventCategory = "other"
+
+var eventCategories = map[string]struct{}{
+	"music":      {},
+	"conference": {},
+	"workshop":   {},
+	"sports":     {},
+	"festival":   {},
+	"theater":    {},
+	"community":  {},
+	"other":      {},
+}
+
+func NormalizeEventCategory(raw string) (string, bool) {
+	c := strings.ToLower(strings.TrimSpace(raw))
+	if c == "" {
+		return DefaultEventCategory, true
+	}
+	if _, ok := eventCategories[c]; !ok {
+		return "", false
+	}
+	return c, true
+}
+
 type Event struct {
 	ID            string          `json:"id"`
 	OrganizerID   string          `json:"organizer_id"`
 	Title         string          `json:"title"`
 	Description   string          `json:"description"`
+	Category      string          `json:"category"`
 	ImageKey      string          `json:"image_key,omitempty"`
 	VenueName     string          `json:"venue_name"`
 	VenueAddress  string          `json:"venue_address"`
@@ -24,37 +49,26 @@ type Event struct {
 	CreatedAt     time.Time       `json:"created_at"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 
-	// ReservationsOpen reports whether the event currently accepts
-	// reservations: published, already started, and not over.
 	ReservationsOpen bool `json:"reservations_open"`
 
-	// Payout view fields, populated only by organizer-scoped queries
-	// (GET /api/events/mine, GET /api/events/{id}/payout).
 	PayoutStatus       dto.PayoutStatus `json:"payout_status,omitempty"`
 	PayoutAmountRupiah int64            `json:"payout_amount_rupiah,omitempty"`
 	PayoutRequestedAt  *time.Time       `json:"payout_requested_at,omitempty"`
 	PayoutCompletedAt  *time.Time       `json:"payout_completed_at,omitempty"`
 
-	// ConfirmedRevenueRupiah is the sum of confirmed bookings for the event —
-	// what it has earned so far. Combined with PayoutAmountRupiah it yields
-	// what is still collectable. Organizer-scoped queries only.
 	ConfirmedRevenueRupiah int64 `json:"confirmed_revenue_rupiah,omitempty"`
+
+	ComplaintsCount     int `json:"complaints_count,omitempty"`
+	OpenComplaintsCount int `json:"open_complaints_count,omitempty"`
 }
 
-// OrganizerSummary aggregates an organizer's events for the dashboard header.
-// It is computed over every event, not one page, so paging the list cannot
-// change the figures.
 type OrganizerSummary struct {
-	// AvailableToCollect sums max(confirmed - paidOut, 0) per event, matching
-	// the per-row "Collect" amount — a failed payout stays collectable.
 	AvailableToCollect int64 `json:"available_to_collect"`
 	ConfirmedTotal     int64 `json:"confirmed_total"`
 	PaidOutTotal       int64 `json:"paid_out_total"`
-	// CollectableEvents counts events with anything left to collect.
-	CollectableEvents int `json:"collectable_events"`
+	CollectableEvents  int   `json:"collectable_events"`
 }
 
-// TicketType represents a ticket category for an event.
 type TicketType struct {
 	ID          string `json:"id"`
 	EventID     string `json:"event_id"`

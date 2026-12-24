@@ -5,9 +5,7 @@ type EventStatus string
 
 const (
 	EventStatusDraft     EventStatus = "draft"
-	EventStatusPending   EventStatus = "pending"
 	EventStatusPublished EventStatus = "published"
-	EventStatusRejected  EventStatus = "rejected"
 	EventStatusCancelled EventStatus = "cancelled"
 )
 
@@ -16,8 +14,11 @@ const (
 type PayoutStatus string
 
 const (
-	PayoutStatusNone    PayoutStatus = "none"
-	PayoutStatusPending PayoutStatus = "pending"
-	PayoutStatusPaidOut PayoutStatus = "paid_out"
-	PayoutStatusFailed  PayoutStatus = "failed"
+	PayoutStatusNone        PayoutStatus = "none"
+	PayoutStatusNeedsProof  PayoutStatus = "needs_proof"
+	PayoutStatusUnderReview PayoutStatus = "under_review"
+	PayoutStatusPending     PayoutStatus = "pending"
+	PayoutStatusPaidOut     PayoutStatus = "paid_out"
+	PayoutStatusFailed      PayoutStatus = "failed"
+	PayoutStatusRejected    PayoutStatus = "rejected"
 )

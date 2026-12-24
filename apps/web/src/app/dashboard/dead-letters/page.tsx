@@ -35,8 +35,6 @@ const STATUS_BADGE: Record<DeadLetterStatus, string> = {
   ignored: "badge-ink",
 };
 
-// Replaying these topics makes a service send another email. The backend
-// allows it, so the page has to slow the operator down.
 const SIDE_EFFECT_TOPICS = new Set([
   "ticket.issued",
   "event.cancelled",
@@ -45,8 +43,6 @@ const SIDE_EFFECT_TOPICS = new Set([
 
 type ConfirmAction = "replay" | "ignore" | null;
 
-// Admin DLQ queue: every message that exhausted its retries, stored by the
-// dlq-service. Replay publishes the stored payload back to its origin topic.
 export default function DeadLettersPage() {
   const { user, hydrated, isAdmin } = useAuth();
   const queryClient = useQueryClient();
@@ -147,12 +143,12 @@ export default function DeadLettersPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto flex flex-col lg:flex-row gap-8 items-start">
+    <div className="flex gap-8 items-start">
       <DashboardSidebar />
 
-      <div className="flex-1 w-full min-w-0">
-        <div className="flex items-start justify-between gap-3 mb-2">
-          <h1 className="font-[family-name:var(--font-display)] text-4xl text-[#16224A]">
+      <main className="flex-1 min-w-0">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h1 className="font-[family-name:var(--font-display)] text-3xl text-[#16224A]">
             Dead letters
           </h1>
           <button
@@ -164,7 +160,7 @@ export default function DeadLettersPage() {
             Refresh
           </button>
         </div>
-        <p className="text-[15px] text-[#6E7B96] mb-6">
+        <p className="text-sm text-[#6E7B96] mb-6">
           Pesan yang gagal diproses setelah semua percobaan. Replay mengirim ulang
           isi yang tersimpan ke topik asalnya.
         </p>
@@ -521,7 +517,7 @@ export default function DeadLettersPage() {
             )}
           </section>
         )}
-      </div>
+      </main>
     </div>
   );
 }

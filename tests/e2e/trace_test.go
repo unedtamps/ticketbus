@@ -14,14 +14,6 @@ import (
 	"time"
 )
 
-// Trace assertions live against Tempo's HTTP query API, which is the same API
-// Grafana uses. That keeps the check honest: if this test can find the spans,
-// the Grafana datasource can too.
-//
-// The e2e stack runs Tempo and a traces-only collector (see
-// observability/collector.e2e.yaml); the services only export spans, so this
-// proves propagation rather than mocking it.
-
 const defaultTempoURL = "http://localhost:13200"
 
 func tempoURL() string {
@@ -31,7 +23,6 @@ func tempoURL() string {
 	return defaultTempoURL
 }
 
-// tempoSpan is the subset of Tempo's OTLP JSON this test asserts on.
 type tempoSpan struct {
 	TraceID      string            `json:"traceId"`
 	SpanID       string            `json:"spanId"`
@@ -125,7 +116,6 @@ type tempoSearchResult struct {
 	StartTimeUnixNano string `json:"startTimeUnixNano"`
 }
 
-// startedAfter reports the trace start time and whether it is at or after since.
 func (r tempoSearchResult) startedAfter(since time.Time) (int64, bool) {
 	if r.StartTimeUnixNano == "" {
 		return 0, false
@@ -141,21 +131,12 @@ type tempoSearch struct {
 	Traces []tempoSearchResult `json:"traces"`
 }
 
-// findTraceSince polls Tempo for a trace with the given root span name that
-// started after `since`, optionally requiring spans from extra services.
-//
 // Both the name and the start time matter. Matching on the name alone would
 // happily return a trace left behind by an earlier test — several tests POST
 // to /webhook and /reserve — which turns the assertions below into false
 // passes. Filtering the results client-side by start time avoids passing
 // start/end to the API, since doing that restricts Tempo's block search and
 // can return a partial trace.
-//
-// Spans land in the WAL before they are searchable, hence the polling. The
-// optional requiredServices arguments extend the wait: asynchronous hops (the
-// outbox REST dispatcher delivering to payment) add spans to the trace after
-// the root request finishes, so a trace that only contains the root service
-// is not yet complete.
 func findTraceSince(t *testing.T, rootName string, since time.Time, requiredServices ...string) []tempoSpan {
 	t.Helper()
 
@@ -172,7 +153,7 @@ func findTraceSince(t *testing.T, rootName string, since time.Time, requiredServ
 				continue
 			}
 			if _, ok := candidate.startedAfter(since); !ok {
-				continue // belongs to an earlier test
+				continue
 			}
 			var trace tempoTrace
 			tempoGet(t, "/api/traces/"+candidate.TraceID, &trace)
@@ -223,18 +204,9 @@ func hasService(spans []tempoSpan, service string) bool {
 
 func kindOf(s tempoSpan) string { return strings.TrimPrefix(s.Kind, "SPAN_KIND_") }
 
-// TestE2E_Trace_ReserveSpansBothServices covers the reserve → payment hop,
-// which is now asynchronous: reserve only writes an outbox row, and the REST
-// dispatcher delivers it later. One trace must still contain the ticketing
-// server span, the dispatcher's client span that called payment, and
-// payment's server span as its child — the dispatcher restores the trace
-// context persisted in the outbox row, so the late spans join the reserve
-// trace rather than starting a new one. payment-service spans are therefore
-// required in the search, since they land after the reserve request returns.
 func TestE2E_Trace_ReserveSpansBothServices(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	eventID, ticketTypes := env.publishedEvent(t)
 	cust := env.registerCustomer(t)
 	tt := ticketTypes[0]
 
@@ -258,8 +230,6 @@ func TestE2E_Trace_ReserveSpansBothServices(t *testing.T) {
 		t.Errorf("payment internal span kind = %s, want SERVER", kindOf(server))
 	}
 
-	// Cross-service parentage is the whole point: payment's server span must be
-	// a child of a ticketing span, not a root of its own.
 	if server.ParentSpanID == "" {
 		t.Fatalf("payment server span is a root — traceparent was not forwarded: %s", describe(spans))
 	}
@@ -274,19 +244,12 @@ func TestE2E_Trace_ReserveSpansBothServices(t *testing.T) {
 		t.Errorf("payment parent kind = %s, want CLIENT (the outbound HTTP call)", kindOf(parent))
 	}
 
-	// DB spans prove pkg/db instrumentation is live.
 	assertDBSpans(t, spans)
 }
 
-// TestE2E_Trace_KafkaHopStaysInOneTrace covers the asynchronous hop, which is
-// the fragile one. The webhook request ends long before the outbox worker
-// publishes, so the producer span only shares the trace if the worker restored
-// the context persisted in the outbox row. The consumer span must then be a
-// child of that producer span across the Kafka hop.
 func TestE2E_Trace_KafkaHopStaysInOneTrace(t *testing.T) {
 	env := getTestEnv()
-	admin := env.loginAdmin(t)
-	eventID, ticketTypes := env.approvedEvent(t, admin)
+	eventID, ticketTypes := env.publishedEvent(t)
 	cust := env.registerCustomer(t)
 	tt := ticketTypes[0]
 
@@ -318,8 +281,6 @@ func TestE2E_Trace_KafkaHopStaysInOneTrace(t *testing.T) {
 		t.Errorf("producer span service = %s, want payment-service", producer.Service)
 	}
 
-	// The decisive assertion: the outbox worker ran on its own goroutine, so the
-	// only way this parent link exists is via outbox.trace_context.
 	if producer.ParentSpanID != webhook.SpanID {
 		t.Errorf("producer span parent = %q, want the webhook server span %q — "+
 			"the outbox did not carry trace context", producer.ParentSpanID, webhook.SpanID)
@@ -340,7 +301,6 @@ func TestE2E_Trace_KafkaHopStaysInOneTrace(t *testing.T) {
 			"trace context was not propagated through the Kafka headers", consumer.ParentSpanID, producer.SpanID)
 	}
 
-	// One trace means one trace ID throughout.
 	ids := map[string]bool{}
 	for _, s := range spans {
 		ids[s.TraceID] = true

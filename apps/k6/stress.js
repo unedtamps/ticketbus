@@ -7,7 +7,6 @@ import {
   authAndJson,
   registerOrganizer,
   waitForOrganizer,
-  approveEvent,
   pollEventDetail,
   registerCustomer,
 } from "./helpers.js";
@@ -25,17 +24,15 @@ export const options = {
   },
 };
 
-const HOST = __ENV.TARGET_HOST || "http://localhost:8000";
+const HOST = __ENV.TARGET_HOST || "http://localhost:28000";
 
 export function setup() {
   const ts = Date.now();
 
-  // 1. Register EO + wait
   const eoEmail = `eo-stress-${ts}@test.com`;
   const eo = registerOrganizer(HOST, eoEmail, "Stress EO");
   waitForOrganizer(HOST, eo.token);
 
-  // 2. Create 5 events (500 seats each)
   const eventIDs = [];
   for (let i = 0; i < 5; i++) {
     const future = new Date(Date.now() + 30 * 86400000).toISOString();
@@ -63,18 +60,6 @@ export function setup() {
     }
   }
 
-  // 3. Admin login + approve
-  const admin = http.post(
-    `${HOST}/api/auth/login`,
-    JSON.stringify({ email: "admin@test.com", password: "admin123" }),
-    { headers: { "Content-Type": "application/json" } },
-  );
-  const adminToken = JSON.parse(admin.body).data.access_token;
-  for (const id of eventIDs) {
-    approveEvent(HOST, adminToken, id);
-  }
-
-  // 4. Poll events for ticket_type_ids
   const pollCust = registerCustomer(HOST);
   const events = [];
   for (const id of eventIDs) {
@@ -84,7 +69,6 @@ export function setup() {
     }
   }
 
-  // 5. Register 50 customers
   const customers = [];
   for (let i = 0; i < 50; i++) {
     customers.push(registerCustomer(HOST));

@@ -101,10 +101,6 @@ export function createEvent(baseURL, token, name, qty) {
   return JSON.parse(res.body).data.id;
 }
 
-export function approveEvent(baseURL, adminToken, eventID) {
-  return http.post(`${baseURL}/api/events/${eventID}/approve`, null, authHeader(adminToken));
-}
-
 export function pollEventDetail(baseURL, token, eventID) {
   for (let i = 0; i < 30; i++) {
     if (i > 0) sleep(1);

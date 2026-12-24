@@ -4,10 +4,11 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api-client";
-import { adminApi } from "@/lib/admin-api";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { BuyerComplaintCard } from "@/components/complaints/buyer-complaint-card";
+import { EventComplaintsCard } from "@/components/complaints/event-complaints-card";
 import {
   Calendar,
   MapPin,
@@ -20,10 +21,10 @@ import {
   X,
   Minus,
   Plus,
-  Check,
   ShieldCheck,
 } from "lucide-react";
 import { fmtIDR } from "@/lib/format";
+import { getEventCategory } from "@/lib/event-categories";
 import { LocalTime } from "@/components/ui/local-time";
 import type { EventDetail, ReservationResponse } from "@/types";
 
@@ -69,22 +70,18 @@ function Stepper({
 
 export default function EventPage() {
   const { id } = useParams<{ id: string }>();
-  const { user, hydrated, isEO, isAdmin } = useAuth();
+  const { user, hydrated, isEO, isAdmin, isCustomer } = useAuth();
   const router = useRouter();
   const queryClient = useQueryClient();
 
   const [phase, setPhase] = useState<Phase>("selection");
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [approving, setApproving] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
   const [selectedTickets, setSelectedTickets] = useState<
     Record<string, number>
   >({});
   const reserveKeyRef = useRef<string | null>(null);
 
-  // A new selection is a new intent, so it gets a new key. A retry of the same
-  // selection keeps the existing key.
   useEffect(() => {
     reserveKeyRef.current = null;
   }, [selectedTickets]);
@@ -114,8 +111,6 @@ export default function EventPage() {
       router.push("/checkout/" + data.booking_id);
     },
     onError: (err: Error & { status?: number }) => {
-      // Keep the key on a network/5xx failure so the retry can replay. A 4xx
-      // is a definitive answer, so the next attempt is a new intent.
       if (err.status !== undefined && err.status < 500) {
         reserveKeyRef.current = null;
       }
@@ -125,9 +120,9 @@ export default function EventPage() {
 
   const event = eventQuery.data;
   const hasSelection = Object.values(selectedTickets).some((q) => q > 0);
-  // The server enforces the reservation window; this only drives the UI.
   const reservationsOpen = event?.event.reservations_open !== false;
   const onSaleNow = event?.event.status === "published";
+  const canOrder = hydrated && (!user || isCustomer);
 
   function getOrderItems() {
     return Object.entries(selectedTickets)
@@ -150,6 +145,7 @@ export default function EventPage() {
   );
 
   function handleCheckout() {
+    if (!canOrder) return;
     if (!user) {
       router.push("/login");
       return;
@@ -189,9 +185,11 @@ export default function EventPage() {
     );
   }
 
+  const eventCategory = getEventCategory(event.event.category);
+  const isOwner = isEO && !!user && user.id === event.event.organizer_id;
+
   return (
     <div className="max-w-5xl mx-auto">
-      {/* Banner */}
       <div className="relative h-[220px] md:h-[260px] w-full rounded-[20px] overflow-hidden bg-[#F0F5FF] mb-6">
         {event.event.image_url ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -227,8 +225,15 @@ export default function EventPage() {
       </div>
 
       <div className="grid lg:grid-cols-[1fr_380px] gap-8 items-start">
-        {/* Left: title, meta, description */}
         <div>
+          <div className="mb-3">
+            <span
+              className="badge"
+              style={{ backgroundColor: eventCategory.bg, color: eventCategory.text }}
+            >
+              {eventCategory.label}
+            </span>
+          </div>
           <h1 className="font-[family-name:var(--font-display)] text-4xl text-[#16224A] leading-tight mb-4">
             {event.event.title}
           </h1>
@@ -257,56 +262,37 @@ export default function EventPage() {
             </p>
           ) : null}
 
+          {isCustomer && event.event.status !== "cancelled" && (
+            <BuyerComplaintCard eventID={event.event.id} />
+          )}
+
           {(isEO || isAdmin) && (
-            <div className="card text-center py-6">
-              {isAdmin && event?.event.status === "pending" ? (
-                <>
-                  <p className="text-sm font-bold text-[#16224A] mb-1">
-                    Menunggu persetujuan
-                  </p>
-                  <p className="text-sm text-[#6E7B96] mb-4">
-                    Event ini belum tayang. Setujui untuk membuatnya publik.
-                  </p>
-                  <div className="flex gap-3 justify-center">
-                    <button
-                      onClick={() => setRejecting(true)}
-                      className="btn-outline text-sm"
-                    >
-                      <X className="w-4 h-4" /> Tolak
-                    </button>
-                    <button
-                      onClick={() => setApproving(true)}
-                      className="btn-approve text-sm"
-                    >
-                      <Check className="w-4 h-4" /> Setujui
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm text-[#6E7B96] mb-4">
-                    Organizers cannot purchase tickets.
-                  </p>
-                  {isEO && event?.event.status === "published" && (
-                    <button
-                      onClick={() => setCancelling(true)}
-                      className="btn-ghost text-xs font-bold text-[#16224A] mx-auto"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      Cancel Event
-                    </button>
-                  )}
-                </>
+            <>
+              <div className="card text-center py-6">
+                <p className="text-sm text-[#6E7B96] mb-4">
+                  Organizers cannot purchase tickets.
+                </p>
+                {(isAdmin || isOwner) && event.event.status !== "cancelled" && (
+                  <button
+                    onClick={() => setCancelling(true)}
+                    className="btn-ghost text-xs font-bold text-[#16224A] mx-auto"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    {isAdmin ? "Takedown Event" : "Cancel Event"}
+                  </button>
+                )}
+              </div>
+              {(isOwner || isAdmin) && (
+                <EventComplaintsCard eventID={event.event.id} />
               )}
-            </div>
+            </>
           )}
         </div>
 
-        {/* Right: booking panel */}
         <div className="card p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h2 className="font-[family-name:var(--font-display)] text-[22px] text-[#16224A]">
-              {phase === "selection" ? "Tiket" : "Order Summary"}
+              {canOrder && phase === "summary" ? "Order Summary" : "Tiket"}
             </h2>
             <span
               className={`badge ${
@@ -350,7 +336,7 @@ export default function EventPage() {
                           <span className="badge badge-ink">
                             {isSoldOut ? "Sold out" : "Unavailable"}
                           </span>
-                        ) : (
+                        ) : canOrder ? (
                           <Stepper
                             value={selectedTickets[tt.id] || 0}
                             max={max}
@@ -358,7 +344,7 @@ export default function EventPage() {
                               setSelectedTickets((p) => ({ ...p, [tt.id]: v }))
                             }
                           />
-                        )}
+                        ) : null}
                       </div>
                       <div className="space-y-1">
                         <div className="flex justify-between text-[11px] text-[#6E7B96]">
@@ -383,45 +369,51 @@ export default function EventPage() {
                 })}
               </div>
 
-              {orderItems.length > 0 && (
-                <div className="border-t border-[#E4EAF4] pt-3 flex justify-between items-center">
-                  <span className="text-sm font-semibold text-[#6E7B96]">
-                    Subtotal
-                  </span>
-                  <span className="font-bold text-[#16224A]">
-                    {fmtIDR(orderTotal)}
-                  </span>
-                </div>
-              )}
+              {canOrder && (
+                <>
+                  {orderItems.length > 0 && (
+                    <div className="border-t border-[#E4EAF4] pt-3 flex justify-between items-center">
+                      <span className="text-sm font-semibold text-[#6E7B96]">
+                        Subtotal
+                      </span>
+                      <span className="font-bold text-[#16224A]">
+                        {fmtIDR(orderTotal)}
+                      </span>
+                    </div>
+                  )}
 
-              {!reservationsOpen && (
-                <p className="text-center text-sm text-[#6E7B96]">
-                  Reservations for this event are closed.
-                </p>
+                  {!reservationsOpen && (
+                    <p className="text-center text-sm text-[#6E7B96]">
+                      Reservations for this event are closed.
+                    </p>
+                  )}
+                  <button
+                    onClick={() => setPhase("summary")}
+                    disabled={
+                      !hasSelection || !hydrated || !user || !reservationsOpen
+                    }
+                    className="btn-accent w-full"
+                  >
+                    {!reservationsOpen
+                      ? "Reservations Closed"
+                      : hydrated && user
+                        ? "Review Order"
+                        : "Login to Reserve"}
+                  </button>
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-[#2450D9]">
+                    <Timer className="w-3.5 h-3.5" />
+                    Kursi ditahan 30 menit setelah reserve
+                  </p>
+                  <p className="flex items-center gap-1.5 text-xs text-[#6E7B96] -mt-2">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Pembayaran aman via Xendit
+                  </p>
+                </>
               )}
-              <button
-                onClick={() => setPhase("summary")}
-                disabled={!hasSelection || !hydrated || !user || !reservationsOpen}
-                className="btn-accent w-full"
-              >
-                {!reservationsOpen
-                  ? "Reservations Closed"
-                  : hydrated && user
-                    ? "Review Order"
-                    : "Login to Reserve"}
-              </button>
-              <p className="flex items-center gap-1.5 text-xs font-bold text-[#2450D9]">
-                <Timer className="w-3.5 h-3.5" />
-                Kursi ditahan 30 menit setelah reserve
-              </p>
-              <p className="flex items-center gap-1.5 text-xs text-[#6E7B96] -mt-2">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Pembayaran aman via Xendit
-              </p>
             </>
           )}
 
-          {phase === "summary" && (
+          {canOrder && phase === "summary" && (
             <>
               <div className="flex flex-col gap-2.5">
                 {orderItems.map((item) => (
@@ -473,77 +465,40 @@ export default function EventPage() {
         </div>
       </div>
 
-      <ConfirmDialog
-        open={confirming}
-        title="Reserve Tickets"
-        message="This reservation is time-limited and cannot be cancelled. You'll continue to checkout to complete your payment."
-        confirmLabel="Yes, Reserve"
-        variant="warning"
-        loading={reserveMutation.isPending}
-        onConfirm={() => {
-          setConfirming(false);
-          handleCheckout();
-        }}
-        onClose={() => setConfirming(false)}
-      />
-
-      <ConfirmDialog
-        open={approving}
-        title="Approve Event"
-        message={`Approve "${event?.event.title}" and make it public?`}
-        confirmLabel="Yes, Approve"
-        variant="success"
-        onConfirm={() => {
-          if (!event) return;
-          adminApi
-            .approveEvent(event.event.id)
-            .then(() => {
-              toast.success("Event approved");
-              queryClient.invalidateQueries({ queryKey: ["event", id] });
-              queryClient.invalidateQueries({ queryKey: ["adminEvents"] });
-            })
-            .catch((err: Error) => toast.error(err.message))
-            .finally(() => setApproving(false));
-        }}
-        onClose={() => setApproving(false)}
-      />
-
-      <ConfirmDialog
-        open={rejecting}
-        title="Reject Event"
-        message={`Reject "${event?.event.title}" and notify the organizer?`}
-        confirmLabel="Reject"
-        variant="danger"
-        requireReason
-        onConfirm={(reason) => {
-          if (!event) return;
-          adminApi
-            .rejectEvent(event.event.id, reason || "")
-            .then(() => {
-              toast.success("Event rejected");
-              queryClient.invalidateQueries({ queryKey: ["event", id] });
-              queryClient.invalidateQueries({ queryKey: ["adminEvents"] });
-            })
-            .catch((err: Error) => toast.error(err.message))
-            .finally(() => setRejecting(false));
-        }}
-        onClose={() => setRejecting(false)}
-      />
+      {canOrder && (
+        <ConfirmDialog
+          open={confirming}
+          title="Reserve Tickets"
+          message="This reservation is time-limited and cannot be cancelled. You'll continue to checkout to complete your payment."
+          confirmLabel="Yes, Reserve"
+          variant="warning"
+          loading={reserveMutation.isPending}
+          onConfirm={() => {
+            setConfirming(false);
+            handleCheckout();
+          }}
+          onClose={() => setConfirming(false)}
+        />
+      )}
 
       <ConfirmDialog
         open={cancelling}
-        title="Cancel Event"
+        title={isAdmin ? "Takedown Event" : "Cancel Event"}
         message={`Are you sure you want to cancel "${event?.event.title}"? This action cannot be undone. All confirmed bookings will be cancelled and refunds issued.`}
         confirmLabel="Yes, Cancel"
         variant="danger"
         onConfirm={() => {
           if (!event) return;
+          const cancelPath = isAdmin
+            ? `/api/admin/events/${event.event.id}/cancel`
+            : `/api/events/${event.event.id}/cancel`;
           api
-            .post<void>(`/api/events/${event.event.id}/cancel`)
+            .post<void>(cancelPath)
             .then(() => {
               toast.success("Event cancelled");
               queryClient.invalidateQueries({ queryKey: ["event", id] });
               queryClient.invalidateQueries({ queryKey: ["myEvents"] });
+              queryClient.invalidateQueries({ queryKey: ["adminEvents"] });
             })
             .catch((err: Error) => toast.error(err.message))
             .finally(() => setCancelling(false));

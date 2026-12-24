@@ -15,9 +15,11 @@ import {
   UserPlus,
 } from "lucide-react";
 
-function NavLink({ href, children, icon: Icon }: { href: string; children: React.ReactNode; icon?: React.ComponentType<{ className?: string }> }) {
+function NavLink({ href, children, icon: Icon, exact = false }: { href: string; children: React.ReactNode; icon?: React.ComponentType<{ className?: string }>; exact?: boolean }) {
   const pathname = usePathname();
-  const isActive = pathname === href || (href !== "/" && pathname.startsWith(href));
+  const isActive = exact
+    ? pathname === href
+    : pathname === href || (href !== "/" && pathname.startsWith(href));
 
   return (
     <Link
@@ -60,8 +62,8 @@ export function Header() {
             />
           ) : user ? (
             <>
-              <NavLink href="/dashboard" icon={isAdmin ? Shield : LayoutDashboard}>Dashboard</NavLink>
-              {isEO && <NavLink href="/events" icon={CalendarPlus}>Create</NavLink>}
+              <NavLink href="/dashboard" icon={isAdmin ? Shield : LayoutDashboard} exact>Dashboard</NavLink>
+              {isEO && <NavLink href="/dashboard/create" icon={CalendarPlus}>Create</NavLink>}
               <span className="w-px h-5 bg-[#E4EAF4] mx-1" />
               <span className="text-xs text-[#6E7B96] px-2 font-semibold">{user.name}</span>
               <button
@@ -89,9 +91,7 @@ export function Header() {
     </header>
 
     {/* Rendered as a sibling of <header>: its backdrop-blur creates a
-        containing block for fixed descendants, which would trap the overlay.
-        Copy stays role-neutral: this header is shared by EO, admin and
-        customer accounts. */}
+        containing block for fixed descendants, which would trap the overlay. */}
     <ConfirmDialog
       open={confirmingLogout}
       title="Log out?"

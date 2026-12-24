@@ -8,10 +8,8 @@ import {
   registerOrganizer,
   waitForOrganizer,
   createEvent,
-  approveEvent,
   pollEventDetail,
   registerCustomer,
-  login,
 } from "./helpers.js";
 
 export const options = {
@@ -23,33 +21,23 @@ export const options = {
   },
 };
 
-const HOST = __ENV.TARGET_HOST || "http://localhost:8000";
+const HOST = __ENV.TARGET_HOST || "http://localhost:28000";
 
 export function setup() {
   const ts = Date.now();
 
-  // 1. Register EO + wait for Kafka
   const eoEmail = `eo-smoke-${ts}@test.com`;
   const eo = registerOrganizer(HOST, eoEmail, "Smoke EO");
   waitForOrganizer(HOST, eo.token);
 
-  // 2. Create 2 events
   const eventIDs = [];
   for (let i = 0; i < 2; i++) {
     const id = createEvent(HOST, eo.token, `Smoke Event ${i} ${ts}`, 200);
     if (id) eventIDs.push(id);
   }
 
-  // 3. Admin login + approve all events
-  const admin = login(HOST, "admin@test.com", "admin123");
-  for (const id of eventIDs) {
-    approveEvent(HOST, admin.token, id);
-  }
-
-  // 4. Register a customer for polling event detail
   const pollCust = registerCustomer(HOST);
 
-  // 5. Poll each event until seats are initialized → collect ticket_type_ids
   const events = [];
   for (const id of eventIDs) {
     const tts = pollEventDetail(HOST, pollCust.token, id);
@@ -58,7 +46,6 @@ export function setup() {
     }
   }
 
-  // 6. Register 5 customers
   const customers = [];
   for (let i = 0; i < 5; i++) {
     customers.push(registerCustomer(HOST));
@@ -72,7 +59,6 @@ export default function (data) {
   const roll = randomInt(1, 100);
 
   if (roll <= 60) {
-    // 60% — browse public events
     const res = http.get(`${HOST}/api/events`);
     check(res, {
       "browse: 200": (r) => r.status === 200,
@@ -80,7 +66,6 @@ export default function (data) {
         Array.isArray(JSON.parse(r.body).data?.events),
     });
   } else if (roll <= 75) {
-    // 15% — event detail
     const ev = randomItem(data.events);
     const res = http.get(
       `${HOST}/api/events/${ev.eventID}`,
@@ -96,7 +81,6 @@ export default function (data) {
       },
     });
   } else if (roll <= 85) {
-    // 10% — auth/me
     const res = http.get(`${HOST}/api/auth/me`, authHeader(cust.token));
     check(res, {
       "me: 200": (r) => r.status === 200,
@@ -104,7 +88,6 @@ export default function (data) {
         typeof JSON.parse(r.body).data?.user?.role === "string",
     });
   } else {
-    // 15% — reserve
     const ev = randomItem(data.events);
     const qty = randomInt(1, 2);
     const res = http.post(
@@ -120,7 +103,7 @@ export default function (data) {
     check(res, {
       "reserve: success": (r) => r.status === 200 || r.status === 201,
       "reserve: booking_id": (r) => {
-        if (r.status !== 200 && r.status !== 201) return true; // skip on failure
+        if (r.status !== 200 && r.status !== 201) return true;
         return typeof JSON.parse(r.body).data?.booking_id === "string";
       },
     });

@@ -7,23 +7,17 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
 )
 
-// Producer is a generic Kafka producer.
 type Producer struct {
 	writer *kafkago.Writer
 }
 
-// NewProducer creates a new Kafka producer.
-//
-// The hash balancer routes by message key: every event for one booking, event
-// or transaction lands on the same partition, so a consumer that processes a
-// partition in order processes that aggregate in order. Least-bytes balancing
-// ignored the key and scattered related messages across partitions.
 func NewProducer(brokers []string) *Producer {
 	return &Producer{
 		writer: &kafkago.Writer{
@@ -38,7 +32,6 @@ func NewProducer(brokers []string) *Producer {
 	}
 }
 
-// Produce sends a message to the specified topic.
 func (p *Producer) Produce(
 	ctx context.Context,
 	topic string,
@@ -56,9 +49,6 @@ func (p *Producer) Produce(
 		Value: data,
 	}
 
-	// Carry the current trace into the message headers. Injecting is a no-op
-	// when there is no span in ctx, so producers that are not instrumented send
-	// plain messages.
 	injectContext(ctx, &msg.Headers)
 
 	if err := p.writer.WriteMessages(ctx, msg); err != nil {
@@ -67,7 +57,6 @@ func (p *Producer) Produce(
 	return nil
 }
 
-// Close closes the producer.
 func (p *Producer) Close() error {
 	return p.writer.Close()
 }
@@ -86,8 +75,6 @@ func (p *Producer) ProduceRaw(
 		Value:   value,
 		Headers: headers,
 	}
-	// The current span is the consumer attempt for a dead letter, so the
-	// forwarded message stays in the same trace as the original event.
 	injectContext(ctx, &msg.Headers)
 
 	if err := p.writer.WriteMessages(ctx, msg); err != nil {
@@ -119,7 +106,6 @@ type Consumer struct {
 	randFloat   func() float64
 }
 
-// ConsumerOption configures a Consumer.
 type ConsumerOption func(*Consumer)
 
 // WithConcurrency caps how many partitions this consumer handles at once.
@@ -132,7 +118,6 @@ func WithConcurrency(n int) ConsumerOption {
 	}
 }
 
-// WithRetry sets the retry policy applied to a failing message.
 func WithRetry(p RetryPolicy) ConsumerOption {
 	return func(c *Consumer) { c.retry = p }
 }
@@ -144,7 +129,6 @@ func WithDLQ(p *DLQPublisher) ConsumerOption {
 	return func(c *Consumer) { c.dlq = p }
 }
 
-// WithLogger sets the consumer logger.
 func WithLogger(l *slog.Logger) ConsumerOption {
 	return func(c *Consumer) {
 		if l != nil {
@@ -153,28 +137,22 @@ func WithLogger(l *slog.Logger) ConsumerOption {
 	}
 }
 
-// withSleep overrides the retry wait, for tests.
 func withSleep(f func(context.Context, time.Duration) bool) ConsumerOption {
 	return func(c *Consumer) { c.sleep = f }
 }
 
-// withRand overrides the jitter source, for tests.
 func withRand(f func() float64) ConsumerOption {
 	return func(c *Consumer) { c.randFloat = f }
 }
 
-// NewConsumer creates a new Kafka consumer.
 func NewConsumer(brokers []string, topic, groupID string, opts ...ConsumerOption) *Consumer {
 	c := &Consumer{
 		reader: kafkago.NewReader(kafkago.ReaderConfig{
-			Brokers:  brokers,
-			Topic:    topic,
-			GroupID:  groupID,
-			MinBytes: 10e3,
-			MaxBytes: 10e6,
-			// Offsets are committed explicitly after the handler succeeds or
-			// the message is dead-lettered. Auto-commit on read would mark
-			// failed messages as delivered.
+			Brokers:        brokers,
+			Topic:          topic,
+			GroupID:        groupID,
+			MinBytes:       10e3,
+			MaxBytes:       10e6,
 			CommitInterval: 0,
 		}),
 		topic:     topic,
@@ -190,7 +168,6 @@ func NewConsumer(brokers []string, topic, groupID string, opts ...ConsumerOption
 	return c
 }
 
-// Message represents a consumed Kafka message.
 type Message struct {
 	Topic     string
 	Key       string
@@ -278,8 +255,6 @@ func (c *Consumer) Consume(ctx context.Context, handler Handler) error {
 	}
 }
 
-// handle runs one message through the retry policy, then the dead-letter queue,
-// and commits only when one of them succeeded.
 func (c *Consumer) handle(ctx context.Context, msg Message, handler Handler) {
 	msgCtx, span := startConsumerSpan(ctx, msg)
 	defer span.End()
@@ -302,8 +277,6 @@ func (c *Consumer) handle(ctx context.Context, msg Message, handler Handler) {
 			firstFailed = time.Now()
 		}
 
-		// Shutdown is not a failure: leave the offset uncommitted so the next
-		// start redelivers the message instead of dead-lettering it.
 		if ctx.Err() != nil {
 			return
 		}
@@ -328,9 +301,6 @@ func (c *Consumer) handle(ctx context.Context, msg Message, handler Handler) {
 	}
 
 	if c.dlq == nil {
-		// There is no way to resolve this message. Stall the partition instead
-		// of returning: a later commit on the same partition would mark this
-		// offset as done and drop the message.
 		c.logger.Error("message exhausted its retries and no dead-letter topic is configured; partition stalled",
 			"topic", msg.Topic,
 			"partition", msg.Partition,
@@ -356,9 +326,6 @@ func (c *Consumer) handle(ctx context.Context, msg Message, handler Handler) {
 			return
 		}
 
-		// The message is still in the topic. Do not move on: committing a later
-		// message on this partition would commit past this offset and lose it.
-		// Wait and try the dead-letter write again.
 		c.logger.Error("dead-letter publish failed; partition stalled, offset not committed",
 			"topic", msg.Topic,
 			"partition", msg.Partition,
@@ -372,9 +339,6 @@ func (c *Consumer) handle(ctx context.Context, msg Message, handler Handler) {
 	}
 }
 
-// commit marks one message handled. A commit failure means the message is
-// redelivered later; every handler in this codebase is idempotent, so that is
-// safe.
 func (c *Consumer) commit(msg Message) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -392,27 +356,92 @@ func (c *Consumer) commit(msg Message) {
 	}
 }
 
-// Close closes the consumer.
 func (c *Consumer) Close() error {
 	return c.reader.Close()
 }
 
-// EnsureTopics creates topics if they do not exist.
-//
-// replicas is treated as an upper bound and clamped to the number of brokers
-// actually present in the cluster. A single-broker dev or test cluster would
-// otherwise reject every create with ErrInvalidReplicationFactor, leaving the
-// topic missing and its consumer silently starved of events.
-//
-// Already-exists is the only outcome swallowed. Every other error is returned so
-// the caller can fail startup instead of running with topics that were never
-// created.
-func EnsureTopics(brokers []string, topics []string, partitions, replicas int) error {
-	conn, err := kafkago.Dial("tcp", brokers[0])
+// Defaults for the EnsureTopics retry loop. A KRaft broker accepts TCP
+// connections before it has elected a controller, then resets them, so a
+// single dial attempt during cluster startup fails for reasons that clear up
+// on their own within a few seconds.
+const (
+	ensureTopicsMaxAttempts = 10
+	ensureTopicsMaxWait     = 15 * time.Second
+)
+
+func ensureTopicsBackoff(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	switch attempt {
+	case 1:
+		return 250 * time.Millisecond
+	case 2:
+		return 500 * time.Millisecond
+	case 3:
+		return time.Second
+	case 4:
+		return 1500 * time.Millisecond
+	default:
+		return 2 * time.Second
+	}
+}
+
+type ensureTopicsRetrier struct {
+	attempt     func(broker string) error
+	sleep       func(time.Duration)
+	maxAttempts int
+	maxWait     time.Duration
+}
+
+func (r ensureTopicsRetrier) run(brokers []string) error {
+	usable := make([]string, 0, len(brokers))
+	for _, broker := range brokers {
+		if strings.TrimSpace(broker) != "" {
+			usable = append(usable, broker)
+		}
+	}
+	if len(usable) == 0 {
+		return errors.New("no kafka brokers configured, cannot create topics")
+	}
+
+	maxAttempts := r.maxAttempts
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+
+	start := time.Now()
+	var lastErr error
+	attempts := 0
+	for i := 0; i < maxAttempts; i++ {
+		broker := usable[i%len(usable)]
+		attempts++
+		lastErr = r.attempt(broker)
+		if lastErr == nil {
+			return nil
+		}
+		if i == maxAttempts-1 {
+			break
+		}
+
+		delay := ensureTopicsBackoff(attempts)
+		if r.maxWait > 0 && time.Since(start)+delay >= r.maxWait {
+			break
+		}
+		if r.sleep != nil {
+			r.sleep(delay)
+		}
+	}
+
+	return fmt.Errorf("gave up after %d attempt(s): %w", attempts, lastErr)
+}
+
+func ensureTopicsOnce(broker string, topics []string, partitions, replicas int) error {
+	conn, err := kafkago.Dial("tcp", broker)
 	if err != nil {
 		return fmt.Errorf("failed to dial kafka: %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	clusterBrokers, err := conn.Brokers()
 	if err != nil {
@@ -437,7 +466,7 @@ func EnsureTopics(brokers []string, topics []string, partitions, replicas int) e
 	if err != nil {
 		return fmt.Errorf("failed to dial controller: %w", err)
 	}
-	defer controllerConn.Close()
+	defer func() { _ = controllerConn.Close() }()
 
 	for _, topic := range topics {
 		topicConfig := kafkago.TopicConfig{
@@ -453,5 +482,26 @@ func EnsureTopics(brokers []string, topics []string, partitions, replicas int) e
 		}
 	}
 
+	return nil
+}
+
+// EnsureTopics creates topics if they do not exist.
+//
+// It retries a transient failure (broker still electing its controller quorum,
+// connection reset during startup) a bounded number of times, rotating across
+// the configured brokers with a capped backoff, before returning the last
+// error. That keeps a service from exiting on a race with cluster startup.
+func EnsureTopics(brokers []string, topics []string, partitions, replicas int) error {
+	r := ensureTopicsRetrier{
+		attempt: func(broker string) error {
+			return ensureTopicsOnce(broker, topics, partitions, replicas)
+		},
+		sleep:       time.Sleep,
+		maxAttempts: ensureTopicsMaxAttempts,
+		maxWait:     ensureTopicsMaxWait,
+	}
+	if err := r.run(brokers); err != nil {
+		return fmt.Errorf("failed to ensure kafka topics: %w", err)
+	}
 	return nil
 }

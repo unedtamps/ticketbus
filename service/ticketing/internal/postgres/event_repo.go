@@ -10,27 +10,29 @@ import (
 	"github.com/unedtamps/ticketbus/service/ticketing/internal/domain"
 )
 
-// EventRepo implements domain.EventRepository.
 type EventRepo struct {
 	pool *pgxpool.Pool
 }
 
-// NewEventRepo creates a new EventRepo.
 func NewEventRepo(pool *pgxpool.Pool) *EventRepo {
 	return &EventRepo{pool: pool}
 }
 
-// CreateEvent inserts a new event.
 func (r *EventRepo) CreateEvent(ctx context.Context, event *domain.Event) error {
+	category := event.Category
+	if category == "" {
+		category = domain.DefaultEventCategory
+	}
 	_, err := r.pool.Exec(
 		ctx,
 		`
-		INSERT INTO events (id, organizer_id, title, description, venue_name, venue_address, venue_capacity, start_at, end_at, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		INSERT INTO events (id, organizer_id, title, description, category, venue_name, venue_address, venue_capacity, start_at, end_at, status)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 		event.ID,
 		event.OrganizerID,
 		event.Title,
 		event.Description,
+		category,
 		event.VenueName,
 		event.VenueAddress,
 		event.VenueCapacity,
@@ -41,15 +43,19 @@ func (r *EventRepo) CreateEvent(ctx context.Context, event *domain.Event) error 
 	return err
 }
 
-// UpdateEvent updates an existing event.
 func (r *EventRepo) UpdateEvent(ctx context.Context, event *domain.Event) error {
+	category := event.Category
+	if category == "" {
+		category = domain.DefaultEventCategory
+	}
 	_, err := r.pool.Exec(
 		ctx,
 		`
-		UPDATE events SET title=$1, description=$2, start_at=$3, end_at=$4, status=$5, reviewed_by=$6, reviewed_at=$7, updated_at=$8
-		WHERE id=$9`,
+		UPDATE events SET title=$1, description=$2, category=$3, start_at=$4, end_at=$5, status=$6, reviewed_by=$7, reviewed_at=$8, updated_at=$9
+		WHERE id=$10`,
 		event.Title,
 		event.Description,
+		category,
 		event.StartAt,
 		event.EndAt,
 		string(event.Status),
@@ -61,10 +67,6 @@ func (r *EventRepo) UpdateEvent(ctx context.Context, event *domain.Event) error 
 	return err
 }
 
-// CancelAndPublish marks a published event cancelled and writes the
-// event.cancelled outbox row in one database transaction.
-// It reports whether the update was applied; false means the event was no
-// longer published (a concurrent cancel or status change won the race).
 func (r *EventRepo) CancelAndPublish(ctx context.Context, eventID string, ev domain.OutboxEvent) (bool, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -92,14 +94,13 @@ func (r *EventRepo) CancelAndPublish(ctx context.Context, eventID string, ev dom
 	return true, nil
 }
 
-// FindEventByID retrieves an event by ID.
 func (r *EventRepo) FindEventByID(ctx context.Context, id string) (*domain.Event, error) {
 	var e domain.Event
 	var status string
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, organizer_id, title, description, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, reviewed_by, reviewed_at, created_at, updated_at
+		SELECT id, organizer_id, title, description, category, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, reviewed_by, reviewed_at, created_at, updated_at
 		FROM events WHERE id=$1`, id).
-		Scan(&e.ID, &e.OrganizerID, &e.Title, &e.Description, &e.ImageKey, &e.VenueName, &e.VenueAddress, &e.VenueCapacity, &e.StartAt, &e.EndAt, &status, &e.ReviewedBy, &e.ReviewedAt, &e.CreatedAt, &e.UpdatedAt)
+		Scan(&e.ID, &e.OrganizerID, &e.Title, &e.Description, &e.Category, &e.ImageKey, &e.VenueName, &e.VenueAddress, &e.VenueCapacity, &e.StartAt, &e.EndAt, &status, &e.ReviewedBy, &e.ReviewedAt, &e.CreatedAt, &e.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +108,6 @@ func (r *EventRepo) FindEventByID(ctx context.Context, id string) (*domain.Event
 	return &e, nil
 }
 
-// ListPublished returns published events with pagination.
 func (r *EventRepo) ListPublished(
 	ctx context.Context,
 	limit, offset int,
@@ -118,10 +118,8 @@ func (r *EventRepo) ListPublished(
 		WHERE status='published' AND start_at <= NOW() AND NOW() < end_at`).
 		Scan(&total)
 
-	// Only live events are listed: a not-yet-started event cannot be booked
-	// (no presale) and an ended event is over.
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, organizer_id, title, description, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
+		SELECT id, organizer_id, title, description, category, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
 		FROM events
 		WHERE status='published' AND start_at <= NOW() AND NOW() < end_at
 		ORDER BY start_at ASC LIMIT $1 OFFSET $2`, limit, offset)
@@ -139,6 +137,7 @@ func (r *EventRepo) ListPublished(
 			&e.OrganizerID,
 			&e.Title,
 			&e.Description,
+			&e.Category,
 			&e.ImageKey,
 			&e.VenueName,
 			&e.VenueAddress,
@@ -157,27 +156,12 @@ func (r *EventRepo) ListPublished(
 	return events, total, nil
 }
 
-// ListByOrganizer returns one page of an organizer's events, newest first,
-// including the payout view fields (status/amount/timestamps) and confirmed
-// revenue. Pagination is keyset on (created_at, id): pass nil for the first
-// page, then the cursor of the last row returned.
-//
-// Callers should request limit+1 rows to learn whether another page exists
-// without an extra COUNT query.
 func (r *EventRepo) ListByOrganizer(
 	ctx context.Context,
 	organizerID string,
 	limit int,
 	cursor *domain.Cursor,
 ) ([]domain.Event, error) {
-	// The payout state is aggregated over the event's attempts: paid_out if any
-	// attempt paid out, otherwise the latest attempt's status, and the amount
-	// paid out so far.
-	//
-	// The seek predicate is a row-value comparison: descending order means the
-	// next page is strictly "less than" the cursor pair. With a cursor the four
-	// placeholders are ($1 org, $2 ts, $3 id, $4 limit); without it they are
-	// ($1 org, $2 limit).
 	seek := ""
 	if cursor != nil {
 		seek = "AND (e.created_at, e.id) < ($2, $3)"
@@ -188,11 +172,12 @@ func (r *EventRepo) ListByOrganizer(
 	}
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT e.id, e.organizer_id, e.title, e.description, e.image_key, e.venue_name, e.venue_address,
+		SELECT e.id, e.organizer_id, e.title, e.description, e.category, e.image_key, e.venue_name, e.venue_address,
 		       e.venue_capacity, e.start_at, e.end_at, e.status, e.created_at, e.updated_at,
 		       COALESCE(p.status, 'none'), COALESCE(p.amount, 0),
 		       p.requested_at, p.completed_at,
-		       COALESCE(rev.confirmed, 0)
+		       COALESCE(rev.confirmed, 0),
+		       COALESCE(cmp.total, 0), COALESCE(cmp."open", 0)
 		FROM events e
 		LEFT JOIN LATERAL (
 			SELECT
@@ -207,14 +192,19 @@ func (r *EventRepo) ListByOrganizer(
 			FROM event_payout_attempts a
 			WHERE a.event_id = e.id
 		) p ON TRUE
-		-- Confirmed booking revenue. Subtracting the paid-out amount gives what
-		-- is still collectable. Indexed by idx_bookings_event_status.
 		LEFT JOIN LATERAL (
 			SELECT SUM(bi.total_price_rupiah) AS confirmed
 			FROM bookings b
 			JOIN booking_items bi ON bi.booking_id = b.id
 			WHERE b.event_id = e.id AND b.status = 'confirmed'
 		) rev ON TRUE
+		LEFT JOIN LATERAL (
+			SELECT
+				COUNT(*) AS total,
+				COUNT(*) FILTER (WHERE c.status = 'open') AS "open"
+			FROM event_complaints c
+			WHERE c.event_id = e.id
+		) cmp ON TRUE
 		WHERE e.organizer_id = $1 `+seek+`
 		ORDER BY e.created_at DESC, e.id DESC
 		LIMIT `+limitArg, r.organizerArgs(organizerID, limit, cursor)...)
@@ -232,6 +222,7 @@ func (r *EventRepo) ListByOrganizer(
 			&e.OrganizerID,
 			&e.Title,
 			&e.Description,
+			&e.Category,
 			&e.ImageKey,
 			&e.VenueName,
 			&e.VenueAddress,
@@ -246,6 +237,8 @@ func (r *EventRepo) ListByOrganizer(
 			&e.PayoutRequestedAt,
 			&e.PayoutCompletedAt,
 			&e.ConfirmedRevenueRupiah,
+			&e.ComplaintsCount,
+			&e.OpenComplaintsCount,
 		); err != nil {
 			return nil, err
 		}
@@ -256,9 +249,6 @@ func (r *EventRepo) ListByOrganizer(
 	return events, rows.Err()
 }
 
-// organizerArgs builds the placeholder values for ListByOrganizer. The cursor
-// shifts the limit placeholder from $2 to $4, so the two orderings are kept in
-// one place instead of scattered through the query builder.
 func (r *EventRepo) organizerArgs(organizerID string, limit int, cursor *domain.Cursor) []any {
 	if cursor == nil {
 		return []any{organizerID, limit}
@@ -266,13 +256,6 @@ func (r *EventRepo) organizerArgs(organizerID string, limit int, cursor *domain.
 	return []any{organizerID, cursor.CreatedAt, cursor.ID, limit}
 }
 
-// OrganizerSummary aggregates every event an organizer owns: confirmed
-// revenue, amount already paid out, what is still collectable, and counts.
-//
-// This is deliberately separate from ListByOrganizer so the dashboard header
-// stays correct while the event list is paginated. GREATEST(0, confirmed -
-// paid_out) matches the per-row clamp the client applies, so the sum can never
-// disagree with the rows beneath it.
 func (r *EventRepo) OrganizerSummary(
 	ctx context.Context,
 	organizerID string,
@@ -310,49 +293,6 @@ func (r *EventRepo) OrganizerSummary(
 	return &s, nil
 }
 
-// ListPending returns pending events with pagination.
-func (r *EventRepo) ListPending(
-	ctx context.Context,
-	limit, offset int,
-) ([]domain.Event, int, error) {
-	var total int
-	r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM events WHERE status='pending'`).Scan(&total)
-
-	rows, err := r.pool.Query(ctx, `
-		SELECT id, organizer_id, title, description, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
-		FROM events WHERE status='pending' ORDER BY created_at ASC LIMIT $1 OFFSET $2`, limit, offset)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	var events []domain.Event
-	for rows.Next() {
-		var e domain.Event
-		var status string
-		if err := rows.Scan(
-			&e.ID,
-			&e.OrganizerID,
-			&e.Title,
-			&e.Description,
-			&e.ImageKey,
-			&e.VenueName,
-			&e.VenueAddress,
-			&e.VenueCapacity,
-			&e.StartAt,
-			&e.EndAt,
-			&status,
-			&e.CreatedAt,
-			&e.UpdatedAt,
-		); err != nil {
-			return nil, 0, err
-		}
-		e.Status = sdomain.EventStatus(status)
-		events = append(events, e)
-	}
-	return events, total, nil
-}
-
-// FindAll returns events filtered by status (admin). If status is empty, returns all events.
 func (r *EventRepo) FindAll(
 	ctx context.Context,
 	status string,
@@ -363,7 +303,7 @@ func (r *EventRepo) FindAll(
 		Scan(&total)
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, organizer_id, title, description, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
+		SELECT id, organizer_id, title, description, category, image_key, venue_name, venue_address, venue_capacity, start_at, end_at, status, created_at, updated_at
 		FROM events WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT $2 OFFSET $3`, status, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -378,6 +318,7 @@ func (r *EventRepo) FindAll(
 			&e.OrganizerID,
 			&e.Title,
 			&e.Description,
+			&e.Category,
 			&e.ImageKey,
 			&e.VenueName,
 			&e.VenueAddress,
@@ -396,7 +337,6 @@ func (r *EventRepo) FindAll(
 	return events, total, nil
 }
 
-// SetEventImage records the object key of the event's photo.
 func (r *EventRepo) SetEventImage(ctx context.Context, eventID, imageKey string) error {
 	_, err := r.pool.Exec(ctx,
 		`UPDATE events SET image_key=$2, updated_at=NOW() WHERE id=$1`,
@@ -405,12 +345,6 @@ func (r *EventRepo) SetEventImage(ctx context.Context, eventID, imageKey string)
 	return err
 }
 
-// CreateTicketTypes inserts multiple ticket types.
-//
-// available_seat starts at full quantity, not at the column default of 0.
-// Approval re-sets it (SeatCounter.Init), but a pending event is readable
-// before that: with 0 available it rendered as "100% sold / sold out" even
-// though nothing had been sold yet.
 func (r *EventRepo) CreateTicketTypes(ctx context.Context, types []domain.TicketType) error {
 	for _, tt := range types {
 		_, err := r.pool.Exec(
@@ -430,7 +364,6 @@ func (r *EventRepo) CreateTicketTypes(ctx context.Context, types []domain.Ticket
 	return nil
 }
 
-// ListTicketTypesByEvent returns ticket types for an event.
 func (r *EventRepo) ListTicketTypesByEvent(
 	ctx context.Context,
 	eventID string,
@@ -462,9 +395,6 @@ func (r *EventRepo) ListTicketTypesByEvent(
 	return types, nil
 }
 
-// ListBookerEmails returns one entry per booking of the event whose status is
-// in statuses and whose email was snapshotted, for the cancellation
-// notification recipient list.
 func (r *EventRepo) ListBookerEmails(
 	ctx context.Context,
 	eventID string,

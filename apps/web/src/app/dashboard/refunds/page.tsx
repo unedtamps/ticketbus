@@ -10,10 +10,6 @@ import { toast } from "@/components/ui/toast";
 import { fmtIDR } from "@/lib/format";
 import { REFUND_STATUS_LABEL, refundBadgeStyle } from "@/lib/refund";
 
-// Admin refund queue: every refund the executor has recorded, with a Retry for
-// the ones that failed. There is no manual reject — the gateway owns the
-// outcome, and an admin-set "failed" would tell the customer to fix an account
-// their bank never rejected.
 export default function AdminRefundsPage() {
   const { user, hydrated, isAdmin } = useAuth();
   const queryClient = useQueryClient();
@@ -36,8 +32,6 @@ export default function AdminRefundsPage() {
 
   if (!hydrated) return null;
   if (!user) return null;
-  // A customer or organizer reaching an admin URL sees the dashboard instead
-  // of a blank page: the guard is a redirect, not a silent null.
   if (!isAdmin) {
     return (
       <div className="max-w-2xl mx-auto py-20 text-center">
@@ -53,14 +47,14 @@ export default function AdminRefundsPage() {
   const failedCount = refunds.filter((r) => r.status === "failed").length;
 
   return (
-    <div className="max-w-5xl mx-auto flex flex-col lg:flex-row gap-8 items-start">
+    <div className="flex gap-8 items-start">
       <DashboardSidebar />
 
-      <div className="flex-1 w-full min-w-0">
-        <h1 className="font-[family-name:var(--font-display)] text-4xl text-[#16224A] mb-2">
+      <main className="flex-1 min-w-0">
+        <h1 className="font-[family-name:var(--font-display)] text-3xl text-[#16224A] mb-1">
           Refunds
         </h1>
-        <p className="text-[15px] text-[#6E7B96] mb-6">
+        <p className="text-sm text-[#6E7B96] mb-6">
           Refund pelanggan. Status ditentukan oleh gateway — admin hanya bisa
           mengirim ulang yang gagal.
         </p>
@@ -149,9 +143,6 @@ export default function AdminRefundsPage() {
                   </span>
 
                   <div className="flex justify-end">
-                    {/* An unavailable retry switches to the quiet outline
-                        style: a disabled accent button still reads as
-                        clickable on this deep blue. */}
                     <button
                       onClick={() => retryMutation.mutate(r.id)}
                       disabled={!canRetry || retryMutation.isPending}
@@ -181,7 +172,7 @@ export default function AdminRefundsPage() {
           Rekening tujuan diatur pelanggan sendiri di akun mereka. Refund tanpa
           rekening tetap menunggu dan tidak bisa dikirim ulang.
         </p>
-      </div>
+      </main>
     </div>
   );
 }

@@ -6,7 +6,6 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
-// Config holds the combined Ticketing service configuration.
 type Config struct {
 	AppEnv                string `env:"APP_ENV,required,notEmpty"`
 	Port                  string `env:"PORT,required,notEmpty"`
@@ -22,21 +21,15 @@ type Config struct {
 	OutboxConcurrency     int    `env:"OUTBOX_CONCURRENCY,required,notEmpty"`
 	OutboxPollMs          int    `env:"OUTBOX_POLL_MS,required,notEmpty"`
 
-	// Payment service. PAYMENT_SERVICE_URL / INTERNAL_API_KEY are used by the
-	// outbox REST dispatcher, which calls POST /api/payments/internal in the
-	// background to create the payment transaction for each reservation.
-	// PAYMENT_TIMEOUT_SEC bounds each REST attempt.
 	PaymentServiceURL string `env:"PAYMENT_SERVICE_URL,required,notEmpty"`
 	PaymentTimeoutSec int    `env:"PAYMENT_TIMEOUT_SEC,required,notEmpty"`
 	InternalAPIKey    string `env:"INTERNAL_API_KEY,required,notEmpty"`
 
-	// RestDispatchPollMs is how often the REST dispatcher wakes to look for
-	// undelivered payment.initiate outbox rows. Defaults to 200ms.
 	RestDispatchPollMs int `env:"REST_DISPATCH_POLL_MS" envDefault:"200"`
 
-	// Object storage (S3-compatible; Cloudflare R2 in production). Event
-	// photos are uploaded server-side and served through the bucket's public
-	// base URL (R2.dev subdomain or a custom domain).
+	PayoutHoldWindowSec       int   `env:"PAYOUT_HOLD_WINDOW_SEC" envDefault:"172800"`
+	HighPayoutThresholdRupiah int64 `env:"HIGH_PAYOUT_THRESHOLD_RUPIAH" envDefault:"10000000"`
+
 	S3Endpoint  string `env:"S3_ENDPOINT,required,notEmpty"`
 	S3Secure    bool   `env:"S3_SECURE" envDefault:"true"`
 	S3Region    string `env:"S3_REGION" envDefault:"auto"`
@@ -46,7 +39,6 @@ type Config struct {
 	S3PublicURL string `env:"S3_PUBLIC_URL,required,notEmpty"`
 }
 
-// Load reads configuration from environment variables.
 func Load() (*Config, error) {
 	var cfg Config
 	if err := env.Parse(&cfg); err != nil {
@@ -55,13 +47,18 @@ func Load() (*Config, error) {
 	return &cfg, nil
 }
 
-// Validate checks cross-field constraints.
 func (c *Config) Validate() error {
 	if c.ReservationTTL <= 0 {
 		return fmt.Errorf("RESERVATION_TTL must be > 0, got %d", c.ReservationTTL)
 	}
 	if c.PaymentTimeoutSec <= 0 {
 		return fmt.Errorf("PAYMENT_TIMEOUT_SEC must be > 0, got %d", c.PaymentTimeoutSec)
+	}
+	if c.PayoutHoldWindowSec < 0 {
+		return fmt.Errorf("PAYOUT_HOLD_WINDOW_SEC must be >= 0, got %d", c.PayoutHoldWindowSec)
+	}
+	if c.HighPayoutThresholdRupiah < 0 {
+		return fmt.Errorf("HIGH_PAYOUT_THRESHOLD_RUPIAH must be >= 0, got %d", c.HighPayoutThresholdRupiah)
 	}
 	return nil
 }

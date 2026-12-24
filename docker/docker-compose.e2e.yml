@@ -3,7 +3,6 @@ name: ticketbus-e2e
 x-kafka-common: &kafka-common
   image: confluentinc/cp-kafka:8.4.0
   environment: &kafka-env
-    # KRaft single node: one process is both broker and controller.
     KAFKA_NODE_ID: 1
     KAFKA_PROCESS_ROLES: broker,controller
     KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29094
@@ -222,17 +221,21 @@ services:
       PAYMENT_SERVICE_URL: http://payment:8083
       PAYMENT_TIMEOUT_SEC: "5"
       INTERNAL_API_KEY: e2e-internal-key
-      S3_ENDPOINT: unused
+      PAYOUT_HOLD_WINDOW_SEC: "3"
+      HIGH_PAYOUT_THRESHOLD_RUPIAH: "10000000"
+      S3_ENDPOINT: fake-s3:8091
       S3_SECURE: "false"
       S3_REGION: auto
-      S3_ACCESS_KEY_ID: unused
-      S3_SECRET_ACCESS_KEY: unused
-      S3_BUCKET_NAME: unused
-      S3_PUBLIC_URL: http://unused/unused
+      S3_ACCESS_KEY_ID: e2e-s3-key
+      S3_SECRET_ACCESS_KEY: e2e-s3-secret
+      S3_BUCKET_NAME: e2e-bucket
+      S3_PUBLIC_URL: http://localhost:18091/e2e-bucket
     depends_on:
       migrate-ticketing:
         condition: service_completed_successfully
       kafka:
+        condition: service_healthy
+      fake-s3:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8082/api/events/health"]
@@ -242,10 +245,25 @@ services:
       start_period: 5s
     networks: [e2e-net]
 
+  fake-s3:
+    build:
+      context: ..
+      dockerfile: docker/fake-s3.Dockerfile
+    image: ticketbus/e2e-fake-s3
+    container_name: e2e-fake-s3
+    ports:
+      - "18091:8091"
+    environment:
+      PORT: "8091"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8091/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+    networks: [e2e-net]
+
   fake-xendit:
-    # Controllable stand-in for the Xendit Payment Sessions (v1) and Payouts (v2)
-    # APIs. The payment service talks to it exactly as it talks to Xendit, and
-    # the tests drive money movement through its /__test control API.
     build:
       context: ..
       dockerfile: docker/fake-xendit.Dockerfile
@@ -256,8 +274,6 @@ services:
     environment:
       PORT: "8090"
       XENDIT_API_KEY: e2e-xendit-key
-      # The fake gateway calls back through Traefik, so the webhook path is the
-      # same one production uses rather than a service-to-service shortcut.
       WEBHOOK_SESSION_URL: http://traefik:8000/api/payments/webhook
       WEBHOOK_PAYOUT_URL: http://traefik:8000/api/payments/webhook/payout
       WEBHOOK_CALLBACK_TOKEN: e2e-callback-token
@@ -341,8 +357,6 @@ services:
     networks: [e2e-net]
 
   maildev:
-    # Fake SMTP for e2e: the mail service delivers e-tickets here. Inbox UI on
-    # the host at http://localhost:11080.
     image: maildev/maildev:2.2.1
     container_name: e2e-maildev
     ports:
